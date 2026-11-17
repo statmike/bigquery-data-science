@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/statmike/bigquery-data-science"
 url: "https://github.com/statmike/bigquery-data-science"
 license: Apache-2.0
-version: "0.13.0"
-date-released: "2026-11-14"
+version: "0.13.1"
+date-released: "2026-11-17"
 keywords:
   - google-cloud
   - bigquery

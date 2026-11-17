@@ -1,10 +1,10 @@
 {
   "name": "bigquery-ai",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "source_project": "bigquery-ai",
   "narrative_sources": {},
-  "generated_date": "2026-11-14",
-  "source_commit": "63f2000",
+  "generated_date": "2026-11-17",
+  "source_commit": "192cb12",
   "reference_files": [
     "augmented-analytics.md",
     "cloud-ai-service-models.md",

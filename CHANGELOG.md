@@ -5,6 +5,19 @@ All notable changes to `bigquery-data-science` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] - 2026-11-17
+
+### Security
+- **Transitive Optional-Dependency Security Floor Bumps (`[notebooks]`, `[pipelines]`, `[workflows]`, `[all]`, and `uv.lock`):**
+  - Note: Core `bigquery-data-science` (`pip install bigquery-data-science` / `uvx bigquery-data-science`) continues to have **zero third-party runtime dependencies** (`dependencies = []`).
+  - Added explicit minimum security floor bounds in `[project.optional-dependencies].notebooks`, `[tool.uv].constraint-dependencies`, and `uv.lock` (plus `kfp>=2.18` in `[pipelines]`) so environments installing optional notebook/pipeline/workflow extras upgrade transitive dependencies past recent upstream advisories (`0` vulnerabilities under `pip-audit` across all 213 locked packages):
+    - `brotli>=1.2.1` (pulled in via `weasyprint[woff]` $\to$ `fonttools[woff]`, `PYSEC-2026-4322`)
+    - `oauthlib>=4.0.1` (`CVE-2026-49272`)
+    - `opentelemetry-api>=1.45.2` (`CVE-2026-126360`)
+    - `pyasn1>=0.6.5` (`CVE-2026-119194`–`119197`)
+    - `tornado>=6.6.1` (`CVE-2026-115927`, `CVE-2026-116577`, `CVE-2026-116578`, `CVE-2026-126347`)
+    - `urllib3>=2.8.0` (`PYSEC-2026-4175`–`4177`, unlocked by `kfp>=2.18`)
+
 ## [0.13.0] - 2026-11-14
 
 ### Added
