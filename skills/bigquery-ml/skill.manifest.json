@@ -7,7 +7,7 @@
     "feature_store_workflow.md": "workflows/feature_store/feature_store.ipynb"
   },
   "generated_date": "2026-12-01",
-  "source_commit": "dc16c79",
+  "source_commit": "f5dadf3",
   "reference_files": [
     "classification.md",
     "model-management.md",

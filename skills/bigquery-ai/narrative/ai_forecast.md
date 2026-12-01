@@ -261,6 +261,8 @@ The `context_window` controls how many of the most recent historical points the 
 - **TimesFM 2.5** (default): 64, 128, 256, 512, 1024, 2048, 4096, 8192 or 15360. When unspecified, the smallest window covering your data is auto-selected. Any other value is rejected.
 - **TimesFM 3.0**: a multiple of 32 from 64 to 2048. When unspecified, the **maximum** (2048) is used, and points older than that are ignored. A value above 2048 is rejected; a value that is not a multiple of 32 is accepted rather than rejected, so stay on the documented grid if you want to know what the model saw.
 
+> **Active TimesFM 3.0 token-billing lever (effective `2026-12-01`):** TimesFM 3.0 bills **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens** (`1 data point = 1 token`: `input = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)`). Because omitting `context_window` on TimesFM 3.0 defaults `L` to the maximum **`2,048`**, explicitly pinning `context_window` (for example, `192` instead of `2,048` on a 6-month daily series) directly cuts input token spend by up to **10×**.
+
 ```python
 query = f'''
 SELECT
@@ -392,6 +394,73 @@ JOIN `{PROJECT_ID}.{DATASET_ID}.ai_forecast_sales_mv` c ON DATE(f.date) = c.date
 ORDER BY f.date
 '''
 client.query(query).to_dataframe()
+```
+
+### 10. Multivariate holdout backtesting (`NULL`-masked targets → `ML.METRICS`) & `context_window` cost sizing
+
+`functions/ai_evaluate` (`AI.EVALUATE`) does **not** accept `target_cols`, `past_covariate_cols`, or `future_covariate_cols` — so how do you evaluate a covariate-aware `TimesFM 3.0` forecast?
+
+**Production pattern (verified live):**
+1. Mask the last `H` dates' target and past-covariate values to `NULL` (`IF(date > cutoff, NULL, daily_sales)`) while keeping known `future_covariate_cols` (`promo_flag`, `is_weekend`) populated on the holdout dates.
+2. Run `AI.FORECAST(..., model => 'TimesFM 3.0', context_window => 192, ...)` — explicitly pinning `context_window => 192` instead of the `2,048` default to control active `2026-12-01` TimesFM 3.0 input token billing!
+3. Join the forecasted values back to the true unmasked holdout actuals and score deterministically via model-free `bigquery-ml/functions/evaluation` (`ML.METRICS(..., task_type => 'regression')`).
+
+> **Gotcha (verified live):** When `future_covariate_cols` is supplied, `horizon` is **silently truncated** to the number of future covariate rows present (`horizon => 14` with only `7` future rows returns `7` rows with zero errors and `ai_forecast_status = ''`).
+
+```python
+# Backtest TimesFM 3.0 with covariates over the last 14 days of 2024 using NULL-masked targets -> ML.METRICS
+backtest_sql = f'''
+WITH masked_input AS (
+  SELECT
+    date,
+    IF(date > '2024-12-17', NULL, daily_sales) AS daily_sales,
+    IF(date > '2024-12-17', NULL, web_visits) AS web_visits,
+    promo_flag,
+    is_weekend
+  FROM `{PROJECT_ID}.{DATASET_ID}.ai_forecast_sales_mv`
+  WHERE date <= '2024-12-31'
+),
+backtest_preds AS (
+  SELECT
+    DATE(f.date) AS date,
+    CAST(a.daily_sales AS FLOAT64) AS actual_sales,
+    f.daily_sales.value AS predicted_sales
+  FROM AI.FORECAST(
+    (SELECT * FROM masked_input),
+    target_cols => ['daily_sales'],
+    timestamp_col => 'date',
+    model => 'TimesFM 3.0',
+    horizon => 14,
+    context_window => 192,
+    past_covariate_cols => ['web_visits'],
+    future_covariate_cols => ['promo_flag', 'is_weekend']
+  ) AS f
+  JOIN `{PROJECT_ID}.{DATASET_ID}.ai_forecast_sales_mv` AS a
+    ON DATE(f.date) = a.date
+  WHERE a.daily_sales IS NOT NULL
+)
+SELECT *
+FROM ML.METRICS(
+  (SELECT actual_sales, predicted_sales FROM backtest_preds),
+  task_type => 'regression',
+  actual_col => 'actual_sales',
+  predicted_col => 'predicted_sales'
+)
+'''
+print('=== Covariate-aware TimesFM 3.0 14-day holdout backtest (ML.METRICS) ===')
+display(client.query(backtest_sql).to_dataframe())
+
+# Also compare explicit context_window=192 vs default 2,048 token footprint formula
+sizing_sql = '''
+SELECT
+  L AS context_window,
+  1 * (L * (1 + 1) + (L + 14) * 2) AS input_tokens_per_series,
+  1 * 14 * (1 + 1) AS output_tokens_per_series,
+  ROUND((L * 2 + (L + 14) * 2) / (192 * 2 + (192 + 14) * 2), 2) AS relative_input_cost_x
+FROM UNNEST([192, 512, 2048]) AS L
+'''
+print('=== TimesFM 3.0 context_window token-cost scaling (1 target, 1 past cov, 2 future covs, H=14) ===')
+display(client.query(sizing_sql).to_dataframe())
 ```
 
 ---

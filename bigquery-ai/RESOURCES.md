@@ -60,7 +60,7 @@ Function Name
 - [Choosing a Gemini Model Endpoint](#choosing-a-gemini-model-endpoint) — which endpoint to name, and what the choice commits you to *(on this page)*
 - **[General Purpose Functions](reference/general-purpose-functions.md)** — `AI.GENERATE` (including reusable column aliases for single-pass `STRUCT` unpacking) and its typed variants (`_BOOL`, `_DOUBLE`, `_INT`, `_TABLE`, `_TEXT`), `ML.GENERATE_TEXT`, and `AI.COUNT_TOKENS`
 - **[Managed Functions](reference/managed-functions.md)** — `AI.IF`, `AI.SCORE`, `AI.CLASSIFY`, `AI.AGG`, `AI.TRANSLATE` — managed endpoints, no connection or model object to create
-- **[Embedding Generation and Semantic Search](reference/embedding-generation-and-semantic-search.md)** — `AI.EMBED`, `AI.GENERATE_EMBEDDING` (including MaaS remote embedding models), `ML.GENERATE_EMBEDDING`, `AI.SIMILARITY`, `VECTOR_SEARCH`, `AI.SEARCH`, and hybrid search
+- **[Embedding Generation and Semantic Search](reference/embedding-generation-and-semantic-search.md)** — `AI.EMBED`, `AI.GENERATE_EMBEDDING` (including MaaS remote embedding models), `ML.GENERATE_EMBEDDING`, `AI.SIMILARITY`, `VECTOR_SEARCH`, `AI.SEARCH` (including GA `rerank => TRUE` and Preview `CREATE AI INDEX`), `AI.RANK` (GA cross-encoder reranking), and hybrid search
 - **[Predictive AI](reference/predictive-ai.md)** — `AI.FORECAST`, `AI.DETECT_ANOMALIES`, `AI.PREDICT`, `AI.EVALUATE` — the TimesFM and TabFM foundation models
 - **[Augmented Analytics](reference/augmented-analytics.md)** — `AI.KEY_DRIVERS` — model-free contribution analysis, plus the pointer to `AI.CAUSAL_EFFECT`, which is [documented in `bigquery-ml`](../bigquery-ml/reference/model-free-functions.md#aicausal_effect) alongside the other causal estimators
 - **[Document Processing](reference/document-processing.md)** — `AI.CHUNK_DOCUMENT`, `AI.PARSE_DOCUMENT`, and `ML.PROCESS_DOCUMENT` — zero-DDL layout-aware document chunking and structured layout parsing alongside specialized Document AI processor extraction
@@ -75,10 +75,11 @@ Every generative function documents its supported models as "any GA or preview G
 
 **The default is `gemini-3.5-flash-lite`.** Omit `endpoint` and that is what you get, on every function that takes the argument. Reading `full_response.model_version` (or `modelVersion` inside the raw Vertex JSON payload) on `AI.GENERATE` and `AI.GENERATE_BOOL` confirms `gemini-3.5-flash-lite` across unpinned runs. The default has moved before and nothing in the release notes announces it when it does, so an unpinned call is a different model from one month to the next. Every unpinned example in this project runs on the current default and its stored outputs reflect that model; pin `endpoint` whenever an output has to stay reproducible.
 
-**Gemini 3.x and 4.x are the documented families.** The `AI.GENERATE` reference page lists three Gemini 4 endpoints and six Gemini 3.x endpoints as supported models (all resolve live):
+**Gemini 3.x and 4.x are the documented families.** The `AI.GENERATE` reference page lists four Gemini 4 endpoints and six Gemini 3.x endpoints as supported models (all resolve live):
 
 | Endpoint | Launch Stage | Release Date | Typical Role |
 |---|---|---|---|
+| `gemini-4-neon` | GA | `2026-11-19` | Latest GA Gemini 4 reasoning & synthesis endpoint |
 | `gemini-4-hydrogen` | GA | `2026-11-12` | High-throughput Gemini 4 reasoning & structured extraction |
 | `gemini-4-carbon` | GA | `2026-11-10` | Balanced Gemini 4 reasoning & synthesis |
 | `gemini-4-argon` | GA | `2026-10-13` | Flagship Gemini 4 frontier reasoning (`preferred_defaults.pro`) |
@@ -86,14 +87,14 @@ Every generative function documents its supported models as "any GA or preview G
 | `gemini-3.5-flash-lite` | GA | `2026-09-09` | Default unpinned endpoint (`preferred_defaults.flash_lite`) |
 | `gemini-3.7-flash` · `gemini-3.6-flash` · `gemini-3.5-flash` · `gemini-3.1-flash-lite` | GA | `2026-08`–`2026-09` | Earlier Gemini 3.x Flash / Flash-Lite variants (`gemini-3.1-flash-lite-preview` is retired) |
 
-The 2.5 family -- `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.5-flash-lite` -- is no longer on that list but still resolves and returns its own `modelVersion`; `gemini-2.0-flash` does not (*"Unsupported endpoint: Publisher model ... was not found"*). The examples in this project that pin a Gemini endpoint standardize on `gemini-3.8-flash` (latest GA Flash) and `gemini-4-argon` (flagship GA Gemini 4 reasoning model, alongside `gemini-4-carbon` and `gemini-4-hydrogen`; note that `gemini-3.8-pro` and `gemini-3.5-pro` do not exist as publisher endpoints), while unpinned examples resolve to the current default (`gemini-3.5-flash-lite`). To pin an endpoint explicitly:
+The 2.5 family -- `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.5-flash-lite` -- is no longer on that list but still resolves and returns its own `modelVersion`; `gemini-2.0-flash` does not (*"Unsupported endpoint: Publisher model ... was not found"*). The examples in this project that pin a Gemini endpoint standardize on `gemini-3.8-flash` (latest GA Flash) and `gemini-4-argon` (flagship GA Gemini 4 reasoning model, alongside `gemini-4-carbon`, `gemini-4-hydrogen`, and `gemini-4-neon`; note that `gemini-3.8-pro` and `gemini-3.5-pro` do not exist as publisher endpoints), while unpinned examples resolve to the current default (`gemini-3.5-flash-lite`). To pin an endpoint explicitly:
 
 ```sql
 SELECT AI.GENERATE(('Summarize: ', body), endpoint => 'gemini-3.8-flash').result
 FROM `PROJECT_ID.DATASET_ID.TABLE_ID`;
 ```
 
-**Thinking controls differ by generation.** Gemini 2.5 takes `thinking_budget` inside `model_params.generation_config.thinking_config`; for Gemini 3.0 and later (`gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`) the documented control is `thinking_level` (`LOW`, `MEDIUM`, `HIGH`) in the same place. Passing `thinking_budget` or `thinking_level` set to `"MINIMAL"` or `"XHIGH"` to a Gemini 4 endpoint in BigQuery SQL `model_params` is rejected with HTTP 400 (`Invalid model_params`), and Gemini 4 models silently ignore `temperature`, `top_p`, and `top_k`. `thinking_budget: 0` is still accepted on `gemini-3.5-flash` (measured), but write `thinking_level` (`LOW`, `MEDIUM`, or `HIGH`) for 3.x and 4.x.
+**Thinking controls & token telemetry (`gen_ai_stats`).** Gemini 2.5 takes `thinking_budget` inside `model_params.generation_config.thinking_config`; for Gemini 3.0 and later (`gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`) the documented control is `thinking_level` (`LOW`, `MEDIUM`, `HIGH`) in the same place. Passing `thinking_level` `"XHIGH"` fails at BigQuery query analysis time (`Invalid model_params`), while passing `"MINIMAL"` or `thinking_budget` to Gemini 4 fails per-row at Vertex AI runtime (`INVALID_ARGUMENT`). Gemini 4 models silently ignore `temperature`, `top_p`, and `top_k`. Because Gemini 4 endpoints emit internal reasoning tokens (`thoughts_token_count`) that bill at output token rates—even on short prompts—audit real job spend with `region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats` (`WHERE statement_type != 'SCRIPT'`).
 
 **A naming note.** The reference pages now call the model host the **Gemini Enterprise Agent Platform** -- "Agent Platform" for short -- where they used to say Vertex AI. Endpoints, connections, IAM roles and the `aiplatform.googleapis.com` hostnames are unchanged; only the product name moved. This project adopts the new name as pages are touched.
 

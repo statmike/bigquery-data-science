@@ -180,3 +180,50 @@ FROM AI.FORECAST(
   future_covariate_cols => ['promo_flag', 'is_weekend']
 )
 ORDER BY date;
+
+
+-- =============================================================================
+-- Example 8: Multivariate holdout backtesting via ML.METRICS (TimesFM 3.0)
+-- =============================================================================
+-- AI.EVALUATE has no multivariate/covariate arguments. To backtest a covariate-
+-- aware TimesFM 3.0 forecast, hold out the last H days by masking the target to
+-- NULL while keeping future_covariate_cols populated, then score deterministically
+-- against the true actuals with ML.METRICS(task_type => 'regression').
+-- Active 2026-12-01 TimesFM 3.0 token billing tip: always pin context_window
+-- (e.g., 192 instead of the 2,048 default) to avoid overpaying for unneeded history.
+WITH masked_input AS (
+  SELECT
+    date,
+    IF(date > '2024-12-17', NULL, daily_sales) AS daily_sales,
+    IF(date > '2024-12-17', NULL, web_visits) AS web_visits,
+    promo_flag,
+    is_weekend
+  FROM `PROJECT_ID.DATASET.ai_forecast_sales_mv`
+  WHERE date <= '2024-12-31'
+),
+backtest_preds AS (
+  SELECT
+    DATE(f.date) AS date,
+    CAST(a.daily_sales AS FLOAT64) AS actual_sales,
+    f.daily_sales.value AS predicted_sales
+  FROM AI.FORECAST(
+    (SELECT * FROM masked_input),
+    target_cols => ['daily_sales'],
+    timestamp_col => 'date',
+    model => 'TimesFM 3.0',
+    horizon => 14,
+    context_window => 192,
+    past_covariate_cols => ['web_visits'],
+    future_covariate_cols => ['promo_flag', 'is_weekend']
+  ) AS f
+  JOIN `PROJECT_ID.DATASET.ai_forecast_sales_mv` AS a
+    ON DATE(f.date) = a.date
+  WHERE a.daily_sales IS NOT NULL
+)
+SELECT *
+FROM ML.METRICS(
+  (SELECT actual_sales, predicted_sales FROM backtest_preds),
+  task_type => 'regression',
+  actual_col => 'actual_sales',
+  predicted_col => 'predicted_sales'
+);

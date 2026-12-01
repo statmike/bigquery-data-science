@@ -8,6 +8,7 @@
 - You want to detect unusual spikes or drops in time series data
 - You need anomaly probability scores for each data point
 - You want to detect anomalies across multiple time series simultaneously
+- You can pass a **single combined table** with `target_last_n_points` or `target_start_timestamp` (no manual history/target split required)
 - You can choose between TimesFM 2.5 (the default) and TimesFM 3.0 (Preview) via the `model` parameter
 - You can control how much history the model sees with `context_window` (64–15,360 on TimesFM 2.5; 64–2,048 on TimesFM 3.0)
 
@@ -273,6 +274,149 @@ WHERE is_anomaly = TRUE
 ORDER BY anomaly_prob DESC
 '''
 client.query(query).to_dataframe()
+```
+
+### 6. Single-table syntax (`target_last_n_points` & `target_start_timestamp`)
+
+Instead of passing two separate `HISTORY_TABLE` and `TARGET_TABLE` relations, `AI.DETECT_ANOMALIES` accepts a **single combined table or query** and splits history vs target inline:
+- **`target_last_n_points => N`**: evaluates the most recent `N` data points per series (`[1, 10000]` on `TimesFM 2.5`; `[1, 2048]` on `TimesFM 3.0`).
+- **`target_start_timestamp => TIMESTAMP`**: evaluates points `>= cutoff` against history `< cutoff`, and accepts rolling expressions such as `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)`.
+
+Both arguments are mutually exclusive with `TARGET_TABLE` and with each other.
+
+```python
+# Single-table split via target_last_n_points on TimesFM 2.5
+query_last_n = f'''
+WITH combined AS (
+  SELECT * FROM `{PROJECT_ID}.{DATASET_ID}.ai_detect_anomalies_history`
+  UNION ALL
+  SELECT * FROM `{PROJECT_ID}.{DATASET_ID}.ai_detect_anomalies_target`
+)
+SELECT
+  time_series_timestamp,
+  time_series_data,
+  is_anomaly,
+  ROUND(anomaly_probability, 4) AS anomaly_prob
+FROM AI.DETECT_ANOMALIES(
+  (SELECT * FROM combined),
+  data_col => 'daily_sales',
+  timestamp_col => 'date',
+  target_last_n_points => 14,
+  model => 'TimesFM 2.5'
+)
+WHERE is_anomaly = TRUE
+ORDER BY time_series_timestamp
+'''
+print('=== target_last_n_points => 14 (TimesFM 2.5) ===')
+display(client.query(query_last_n).to_dataframe())
+
+# Rolling expression split via target_start_timestamp on TimesFM 3.0 (Preview)
+query_ts = f'''
+WITH combined AS (
+  SELECT * FROM `{PROJECT_ID}.{DATASET_ID}.ai_detect_anomalies_history`
+  UNION ALL
+  SELECT * FROM `{PROJECT_ID}.{DATASET_ID}.ai_detect_anomalies_target`
+)
+SELECT
+  time_series_timestamp,
+  time_series_data,
+  is_anomaly,
+  ROUND(anomaly_probability, 4) AS anomaly_prob
+FROM AI.DETECT_ANOMALIES(
+  (SELECT * FROM combined),
+  data_col => 'daily_sales',
+  timestamp_col => 'date',
+  target_start_timestamp => TIMESTAMP_SUB(TIMESTAMP '2025-01-01 00:00:00 UTC', INTERVAL 14 DAY),
+  model => 'TimesFM 3.0'
+)
+WHERE is_anomaly = TRUE
+ORDER BY time_series_timestamp
+'''
+print('=== target_start_timestamp expression (TimesFM 3.0) ===')
+display(client.query(query_ts).to_dataframe())
+```
+
+### 7. Production guardrail: `STDDEV_POP` flatline quarantine
+
+**Empirical gotcha (verified live):** What happens when a sensor or telemetry stream goes completely flat (e.g., stuck at `100.0`)?
+- A **permanently flat** series (`100.0` across all history and target rows) does **not** raise an error (`ai_detect_anomalies_status IS NULL`) — on `TimesFM 2.5`, its prediction interval silently collapses to **`[100.0, 100.0]`** with `is_anomaly = FALSE` and `anomaly_probability = 0.0` (and a near-zero-width band around `100.0` on `TimesFM 3.0`). A dead sensor silently disappears unless you screen for it!
+- By contrast, a **recently frozen** series (healthy baseline followed by a flat 7-day stretch) triggers `is_anomaly = TRUE, prob = 1.0`.
+
+**Best practice:** Run a cheap pre-flight SQL guardrail checking **both** full-baseline `STDDEV_POP(val) = 0` and rolling recent-window `STDDEV_POP(val) OVER (... ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) = 0` to quarantine stuck series into a dedicated data-quality alert table before calling `AI.DETECT_ANOMALIES`.
+
+```python
+# 1. Demonstrate the silent [100.0, 100.0] collapse on a permanently flat series
+flat_demo = '''
+WITH raw_sensors AS (
+  SELECT 'permanently_flat' AS sensor_id, TIMESTAMP_ADD(TIMESTAMP '2026-01-01', INTERVAL d DAY) AS ts, 100.0 AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 59)) AS d
+  UNION ALL
+  SELECT 'recently_frozen', TIMESTAMP_ADD(TIMESTAMP '2026-01-01', INTERVAL d DAY),
+         IF(d >= 53, 100.0, 100.0 + 10.0 * SIN(d * 0.9))
+  FROM UNNEST(GENERATE_ARRAY(0, 59)) AS d
+  UNION ALL
+  SELECT 'healthy_with_spike', TIMESTAMP_ADD(TIMESTAMP '2026-01-01', INTERVAL d DAY),
+         IF(d = 56, 220.0, 100.0 + 10.0 * SIN(d * 0.9))
+  FROM UNNEST(GENERATE_ARRAY(0, 59)) AS d
+)
+SELECT
+  sensor_id,
+  COUNT(*) AS target_pts,
+  COUNTIF(is_anomaly) AS anomalies_flagged,
+  ROUND(MIN(lower_bound), 4) AS min_lower,
+  ROUND(MAX(upper_bound), 4) AS max_upper,
+  COUNTIF(ai_detect_anomalies_status IS NOT NULL) AS error_rows
+FROM AI.DETECT_ANOMALIES(
+  (SELECT * FROM raw_sensors),
+  data_col => 'val',
+  timestamp_col => 'ts',
+  id_cols => ['sensor_id'],
+  target_last_n_points => 7,
+  model => 'TimesFM 2.5'
+)
+GROUP BY sensor_id
+ORDER BY sensor_id
+'''
+print('=== Without quarantine: permanently_flat collapses to [100.0, 100.0] with 0 errors & 0 alerts ===')
+display(client.query(flat_demo).to_dataframe())
+
+# 2. Pre-flight full + rolling 7-day STDDEV_POP quarantine screen
+quarantine_sql = '''
+WITH raw_sensors AS (
+  SELECT 'permanently_flat' AS sensor_id, TIMESTAMP_ADD(TIMESTAMP '2026-01-01', INTERVAL d DAY) AS ts, 100.0 AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 59)) AS d
+  UNION ALL
+  SELECT 'recently_frozen', TIMESTAMP_ADD(TIMESTAMP '2026-01-01', INTERVAL d DAY),
+         IF(d >= 53, 100.0, 100.0 + 10.0 * SIN(d * 0.9))
+  FROM UNNEST(GENERATE_ARRAY(0, 59)) AS d
+  UNION ALL
+  SELECT 'healthy_with_spike', TIMESTAMP_ADD(TIMESTAMP '2026-01-01', INTERVAL d DAY),
+         IF(d = 56, 220.0, 100.0 + 10.0 * SIN(d * 0.9))
+  FROM UNNEST(GENERATE_ARRAY(0, 59)) AS d
+),
+screened AS (
+  SELECT
+    *,
+    STDDEV_POP(val) OVER (PARTITION BY sensor_id) AS full_std,
+    COUNT(*) OVER (PARTITION BY sensor_id ORDER BY ts ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS win_cnt,
+    STDDEV_POP(val) OVER (PARTITION BY sensor_id ORDER BY ts ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS rolling_7d_std
+  FROM raw_sensors
+)
+SELECT
+  sensor_id,
+  ROUND(ANY_VALUE(full_std), 3) AS full_baseline_std,
+  ROUND(MIN(IF(win_cnt = 7, rolling_7d_std, NULL)), 3) AS min_rolling_7d_std,
+  CASE
+    WHEN ANY_VALUE(full_std) = 0 THEN 'QUARANTINE: permanently flat'
+    WHEN MIN(IF(win_cnt = 7, rolling_7d_std, NULL)) = 0 THEN 'QUARANTINE: recently frozen 7d window'
+    ELSE 'PASS -> AI.DETECT_ANOMALIES'
+  END AS guardrail_action
+FROM screened
+GROUP BY sensor_id
+ORDER BY sensor_id
+'''
+print('=== Pre-flight STDDEV_POP quarantine catches BOTH stuck-sensor failure modes ===')
+display(client.query(quarantine_sql).to_dataframe())
 ```
 
 ---
