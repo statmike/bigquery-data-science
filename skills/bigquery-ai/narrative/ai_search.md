@@ -2,9 +2,9 @@
 
 # AI.SEARCH — BigQuery AI Functions
 
-`AI.SEARCH` is a simplified search function for tables with autonomous embedding generation enabled. It embeds the query at runtime and searches the table — no manual embedding step needed. The `mode` argument picks the retrieval strategy: semantic (vector) search, lexical (keyword) search fused with semantic search, or an automatic choice.
+`AI.SEARCH` is a simplified search function for tables with **autonomous embedding generation** or a managed **AI index** (`CREATE AI INDEX`, Preview). It embeds the query at runtime and searches the table — no manual embedding step needed. The `mode` argument picks the retrieval strategy (`VECTOR`, `HYBRID`, or `AUTO`), and `rerank => TRUE` (GA) adds cross-encoder semantic reranking in the same call.
 
-**Status:** `AI.SEARCH` is **GA**. Only the `mode` argument is **Preview** — hybrid search shipped 2026-06-25, was temporarily disabled 2026-07-09, and was restored 2026-08-03 (verified 2026-09-01). There is no separate `HYBRID_SEARCH` function; hybrid retrieval ships as `mode` here and as `lexical_search_columns` on `functions/vector_search` (`VECTOR_SEARCH`).
+**Status:** `AI.SEARCH` and `rerank => TRUE` (launched `2026-11-17`) are **GA**. Both `mode` (hybrid search, restored `2026-08-03`) and `CREATE AI INDEX` + 2-argument `AI.SEARCH(TABLE t, 'query')` (launched `2026-11-19`) are **Preview**. There is no separate `HYBRID_SEARCH` function; hybrid retrieval ships as `mode` here and as `lexical_search_columns` on `functions/vector_search` (`VECTOR_SEARCH`).
 
 **When to use it:**
 - You want the simplest possible semantic search (no embedding management)
@@ -15,6 +15,7 @@
 **Alternatives:**
 - `functions/vector_search` (`VECTOR_SEARCH`) — More control: batch search, custom embeddings, manual embedding management, and hybrid search over lexical columns you name explicitly
 - `functions/ai_embed` (`AI.EMBED`) — Create individual embeddings for custom search logic
+- `functions/ai_rank` (`AI.RANK`) — Standalone cross-encoder semantic reranker for `VECTOR_SEARCH` results, arbitrary queries, or ranking a different column than searched
 - `functions/ai_similarity` (`AI.SIMILARITY`) — Compare two specific inputs directly
 
 **Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/catalog_search` (Catalog Search)
@@ -423,6 +424,142 @@ FROM `{PROJECT_ID}.{DATASET_ID}.INFORMATION_SCHEMA.SEARCH_INDEX_COLUMNS`
 '''
 display(client.query(columns).to_dataframe())
 ```
+
+### 8. Semantic reranking — `rerank => TRUE` (GA)
+
+Launched **GA (`2026-11-17`)**, setting `rerank => TRUE` runs a two-stage pipeline inside one `AI.SEARCH` call:
+1. Stage 1 retrieves candidate rows via vector or hybrid search (`num_candidates`, default `top_k * 5`, max `10,000,000`).
+2. Stage 2 evaluates `query_value` and each candidate's `column_to_search` text jointly with the Discovery Engine cross-encoder ranker (`semantic-ranker-default@latest`), returning an extra `rerank_score` (`FLOAT64`, `0.0–1.0`) column ordered descending.
+
+**Requirements & gotchas:**
+- Requires **`discoveryengine.googleapis.com`** enabled and **`roles/discoveryengine.viewer`** (`discoveryengine.rankingConfigs.rank`) via end-user credentials (EUC).
+- `column_to_search` must be a `STRING` column (`ObjectRef` inputs are not supported with `rerank => TRUE`).
+- Candidate rows with `NULL` or `''` in `column_to_search` are excluded silently before reranking.
+- `rerank_score` is **not calibrated across queries** — bound results with `top_k`, not a static `rerank_score` cutoff.
+
+```python
+query = f'''
+SELECT
+  base.title,
+  ROUND(distance, 4) AS vector_distance,
+  ROUND(rerank_score, 4) AS rerank_score,
+  base.content
+FROM AI.SEARCH(
+  TABLE `{PROJECT_ID}.{DATASET_ID}.ai_search_knowledge_base`,
+  'content',
+  'serverless compute for event-driven code',
+  top_k => 3,
+  rerank => TRUE,
+  options => '{{"reranker": {{"num_candidates": 5}}}}'
+)
+'''
+client.query(query).to_dataframe()
+```
+
+### 9. Managed AI indexes — `CREATE AI INDEX ... (AUTO COLUMNS)` (Preview)
+
+Launched **Preview (`2026-11-19`)**, `CREATE AI INDEX` lets BigQuery automatically select up to `50` top-level, non-repeated `STRING` columns (`AUTO COLUMNS`) or a named column list, generate and maintain embeddings in the background (no `GENERATED ALWAYS AS` column or connection DDL required), and unlock **2-argument `AI.SEARCH(TABLE t, 'query')`** across all indexed columns.
+
+**Key rules & empirical findings:**
+- **Row ceilings:** Up to `1,000,000` rows for on-demand projects; up to `100,000,000` rows with a `BACKGROUND` reservation.
+- **Monitoring:** Poll `INFORMATION_SCHEMA.AI_INDEXES` (`coverage_percentage`, `unindexed_row_count`), inspect `INFORMATION_SCHEMA.AI_INDEX_COLUMNS`, and track background indexing jobs via `INFORMATION_SCHEMA.JOBS` with `STARTS_WITH(job_id, 'gc_')`. `AI.SEARCH` only searches rows already covered by the index!
+- **Mutual exclusivity (verified live):** A table supports at most one AI index and **cannot** combine `CREATE AI INDEX` with `CREATE VECTOR INDEX` or an autonomous generated embedding column.
+- **2-arg vs 3-arg with `rerank => TRUE` (verified live):** 2-argument `AI.SEARCH(TABLE t, 'query')` supports `mode => 'HYBRID'` across all indexed columns, but **`rerank => TRUE` requires the 3-argument form naming a single `STRING` column** (`AI.SEARCH(TABLE t, 'title', 'query', rerank => TRUE)`) so the cross-encoder knows which text column to score.
+
+```python
+import time
+from google.api_core.exceptions import BadRequest
+
+# Create a 40-row standard table from public BBC News (no generated embedding column needed)
+client.query(f'''
+CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.ai_search_bbc_index` AS
+SELECT title, category, body
+FROM `bigquery-public-data.bbc_news.fulltext`
+WHERE title IS NOT NULL AND body IS NOT NULL
+LIMIT 40
+''').result()
+
+# Create a managed AI index with AUTO COLUMNS
+client.query(f'''
+CREATE AI INDEX bbc_ai_index
+ON `{PROJECT_ID}.{DATASET_ID}.ai_search_bbc_index` (AUTO COLUMNS)
+''').result()
+print('AI index bbc_ai_index created — waiting for background population...')
+
+# Poll INFORMATION_SCHEMA.AI_INDEXES until coverage_percentage == 100
+for attempt in range(36):
+    status_df = client.query(f'''
+        SELECT table_name, index_name, coverage_percentage, unindexed_row_count, total_logical_bytes
+        FROM `{PROJECT_ID}.{DATASET_ID}.INFORMATION_SCHEMA.AI_INDEXES`
+        WHERE table_name = 'ai_search_bbc_index'
+    ''').to_dataframe()
+    cov = int(status_df['coverage_percentage'].iloc[0]) if len(status_df) and pd.notna(status_df['coverage_percentage'].iloc[0]) else 0
+    if cov == 100:
+        print(f'Index reached 100% coverage (poll {attempt + 1})')
+        break
+    time.sleep(5)
+
+display(status_df)
+
+# Inspect which columns AUTO COLUMNS selected
+cols_df = client.query(f'''
+    SELECT table_name, index_name, index_column_name
+    FROM `{PROJECT_ID}.{DATASET_ID}.INFORMATION_SCHEMA.AI_INDEX_COLUMNS`
+    WHERE table_name = 'ai_search_bbc_index'
+''').to_dataframe()
+display(cols_df)
+```
+
+```python
+# 2-argument AI.SEARCH across ALL indexed columns (title, category, body)
+query_2arg = f'''
+SELECT base.title, base.category, ROUND(distance, 4) AS distance
+FROM AI.SEARCH(
+  TABLE `{PROJECT_ID}.{DATASET_ID}.ai_search_bbc_index`,
+  'economic slowdown and interest rates',
+  top_k => 5
+)
+ORDER BY distance
+'''
+print('=== 2-arg AI.SEARCH across all AI-indexed columns ===')
+display(client.query(query_2arg).to_dataframe())
+
+# 3-argument AI.SEARCH + rerank => TRUE on the same AI-indexed table (names one STRING column)
+query_3arg_rerank = f'''
+SELECT base.title, ROUND(distance, 4) AS distance, ROUND(rerank_score, 4) AS rerank_score
+FROM AI.SEARCH(
+  TABLE `{PROJECT_ID}.{DATASET_ID}.ai_search_bbc_index`,
+  'title',
+  'economic slowdown and interest rates',
+  top_k => 5,
+  rerank => TRUE,
+  options => '{{"reranker": {{"num_candidates": 20}}}}'
+)
+'''
+print('=== 3-arg AI.SEARCH + rerank => TRUE on AI-indexed table ===')
+display(client.query(query_3arg_rerank).to_dataframe())
+
+# Live verification of mutual exclusivity: CREATE AI INDEX on autonomous-embedding table
+try:
+    client.query(f'''
+        CREATE AI INDEX invalid_ai_idx
+        ON `{PROJECT_ID}.{DATASET_ID}.ai_search_knowledge_base` (AUTO COLUMNS)
+    ''').result()
+except BadRequest as e:
+    print('Mutual exclusivity error:', e.message)
+```
+
+#### Choosing an indexing & search architecture
+
+| Dimension | `VECTOR_SEARCH` + `CREATE VECTOR INDEX` | Autonomous `AI.EMBED` + `AI.SEARCH` | `CREATE AI INDEX` + `AI.SEARCH` *(Preview)* |
+|---|---|---|---|
+| **Setup DDL** | Precompute `ARRAY<FLOAT64>` column + `CREATE VECTOR INDEX` (`>= 5,000` rows, `~10 MB`) | `GENERATED ALWAYS AS (AI.EMBED(...)) STORED OPTIONS(asynchronous = TRUE)` | `CREATE AI INDEX idx ON t (AUTO COLUMNS)` (no embedding column or connection!) |
+| **Multimodal (`ObjectRef`)** | Precomputed multimodal embeddings only | Yes (`gemini-embedding-2` + connection) | No (top-level non-repeated `STRING` columns only, max `50`) |
+| **Batch queries** | Yes (`query_table`) | No (single `query_value`) | No (single `query_value`) |
+| **Multi-column search** | Single vector column + explicit `lexical_search_columns` | Single `column_to_search` | **2-arg `AI.SEARCH(TABLE t, 'query')` searches all indexed columns** |
+| **Built-in reranking** | Pair with `functions/ai_rank` (`AI.RANK`) (Stage 2) | `rerank => TRUE` (GA, `STRING` columns) | 3-arg `AI.SEARCH(TABLE t, 'col', 'query', rerank => TRUE)` or pipe into `AI.RANK` |
+| **Mutual exclusivity** | Cannot coexist with `CREATE AI INDEX` | Cannot coexist with `CREATE AI INDEX` or `CREATE VECTOR INDEX` | Cannot coexist with `CREATE VECTOR INDEX` or autonomous embedding columns |
+| **Best for** | **High-scale batch RAG, custom MRL dims (`<= 2,000`), and full ANN / hybrid tuning** | **Single-column or multimodal live tables maintained automatically via `AI.EMBED`** | **Zero-DDL natural-language search across up to 50 text columns on standard tables** |
 
 ---
 ## Examples — `%%bigquery` Magics

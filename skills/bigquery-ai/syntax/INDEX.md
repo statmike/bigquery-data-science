@@ -33,6 +33,7 @@ Focused, per-statement syntax and option cards sliced from [`bigquery-ai/referen
 - [`AI.SIMILARITY`](aisimilarity.md)
 - [`VECTOR_SEARCH`](vector_search.md)
 - [`AI.SEARCH`](aisearch.md)
+- [`AI.RANK`](airank.md)
 - [Hybrid Search *(capability)*](hybrid-search-capability.md)
 
 ## General Purpose Functions (`general-purpose-functions.md`)
