@@ -2,7 +2,7 @@
 
 # Time Series Decomposition — BigQuery ML Model-Free Functions
 
-Three table-valued functions that pull a time series apart **without training a model**: `ML.TREND` (the trend component), `ML.SEASONALITY` (per-period seasonal components), and `ML.DETECT_CHANGE_POINTS` (sustained structural shifts). No `CREATE MODEL`, no model object, no connection — a TVF straight over a table or a query. All three are **Preview** as of 2026-08-20.
+Three table-valued functions that pull a time series apart **without training a model**: `ML.TREND` (the trend component), `ML.SEASONALITY` (per-period seasonal components), and `ML.DETECT_CHANGE_POINTS` (sustained structural shifts). No `CREATE MODEL`, no model object, no connection — a TVF straight over a table or a query. All three are **GA** (promoted `2026-11-24`).
 
 > **Not the same as `ML.DETECT_ANOMALIES`.** Three functions, three different questions — and Step 8 measures on this exact series that the answers barely overlap:
 >

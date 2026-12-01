@@ -2,7 +2,7 @@
 
 # AI.SIMILARITY — BigQuery AI Functions
 
-`AI.SIMILARITY` is a scalar function that computes cosine similarity between two inputs by generating embeddings at runtime using `gemini-embedding-2` (or the built-in `embeddinggemma-300m` model with no Vertex AI charges). Values closer to 1 indicate more similar inputs.
+`AI.SIMILARITY` is a scalar function that computes cosine similarity between two inputs by generating embeddings at runtime using `gemini-embedding-2` (or the built-in **GA** `embeddinggemma-300m` model with no Vertex AI charges). Values closer to 1 indicate more similar inputs.
 
 **When to use it:**
 - You want to compare two specific texts or multimodal inputs (images, PDFs) for similarity
@@ -194,11 +194,11 @@ ORDER BY similarity DESC
 client.query(query).to_dataframe()
 ```
 
-### 5. Built-in model (no Vertex AI charges)
+### 5. Built-in model — `embeddinggemma-300m` (GA, no Vertex AI charges)
 
-Use `model => 'embeddinggemma-300m'` for zero-cost similarity comparisons. No endpoint, no connection, no Vertex AI billing — data stays in BigQuery.
+Promoted to **GA (`2026-11-24`)**, `model => 'embeddinggemma-300m'` runs entirely inside BigQuery using BigQuery slots — zero Vertex AI / Agent Platform charges, no connection needed, and no per-token billing.
 
-> **Note:** `embeddinggemma-300m` is in Preview. When using `model`, you cannot specify `endpoint`, `model_params`, or `connection_id`.
+> **Note:** When using `model`, you cannot specify `endpoint`, `model_params`, or `connection_id`. Currently `AI.SIMILARITY` supports `embeddinggemma-300m` only — passing `model => 'embeddinggemma-2'` returns `Model embeddinggemma-2 is not supported for AI.SIMILARITY.` (use `AI.EMBED(..., model => 'embeddinggemma-2')` + `ML.DISTANCE` for long-context in-BigQuery similarity).
 
 ```python
 query = """

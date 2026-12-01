@@ -62,14 +62,14 @@ Most BigQuery ML and BigQuery AI features run on standard on-demand pricing, **e
 | `ML.ROC_CURVE` / `ML.CONFUSION_MATRIX` | `bigquery-ml` | Classification Eval | None | On-demand OK | GA | `bigquery-ml/narrative/evaluation.md` |
 | `ML.FORECAST` / `ML.EXPLAIN_FORECAST` | `bigquery-ml` | Time-Series Inference | None | On-demand OK | GA | `bigquery-ml/narrative/arima_plus.md` |
 | `ML.ARIMA_EVALUATE` / `ML.ARIMA_COEFFICIENTS` | `bigquery-ml` | Time-Series Diagnostics | None | On-demand OK | GA | `bigquery-ml/narrative/arima_plus.md` |
-| `ML.TREND` / `ML.SEASONALITY` / `ML.DETECT_CHANGE_POINTS` | `bigquery-ml` | Model-Free Time-Series TVFs | None | On-demand OK | Preview | `bigquery-ml/narrative/time_series.md` |
+| `ML.TREND` / `ML.SEASONALITY` / `ML.DETECT_CHANGE_POINTS` | `bigquery-ml` | Model-Free Time-Series TVFs | None | On-demand OK | GA | `bigquery-ml/narrative/time_series.md` |
 | `AI.CAUSAL_EFFECT` | `bigquery-ml` | Interrupted Time-Series Causal TVF | None | On-demand OK | Preview | `bigquery-ml/narrative/causal_effect.md` |
 | `ML.DETECT_ANOMALIES` | `bigquery-ml` | Model-Based Anomaly Detection | None | On-demand OK | GA | `bigquery-ml/narrative/anomaly_fraud_detection.md` |
 | `ML.RECOMMEND` | `bigquery-ml` | Collaborative Filtering Eval | None | On-demand OK | GA | `bigquery-ml/narrative/matrix_factorization.md` |
 | `ML.GET_INSIGHTS` | `bigquery-ml` | Contribution Analysis Output | None | On-demand OK | GA | `bigquery-ml/narrative/contribution_analysis.md` |
 | `ML.EXPLAIN_PREDICT` / `ML.GLOBAL_EXPLAIN` / `ML.FEATURE_IMPORTANCE` / `ML.WEIGHTS` / `ML.ADVANCED_WEIGHTS` | `bigquery-ml` | Explainability & Weights | None | On-demand OK | GA | `bigquery-ml/narrative/evaluation.md` |
 | `ML.FEATURES_AT_TIME` / `ML.ENTITY_FEATURES_AT_TIME` | `bigquery-ml` | Point-in-Time Feature Store | None | On-demand OK | GA | `bigquery-ml/narrative/feature_store.md` |
-| `ML.DESCRIBE_DATA` / `ML.CORRELATION` | `bigquery-ml` | Exploratory Data Analysis | None | On-demand OK | GA / Preview | `bigquery-ml/narrative/exploration.md` |
+| `ML.DESCRIBE_DATA` / `ML.CORRELATION` | `bigquery-ml` | Exploratory Data Analysis | None | On-demand OK | GA | `bigquery-ml/narrative/exploration.md` |
 | `ML.TF_IDF` / `ML.NGRAMS` / `ML.BAG_OF_WORDS` | `bigquery-ml` | Text Feature Extraction | None | On-demand OK | GA | `bigquery-ml/narrative/text.md` |
 | `ML.STANDARD_SCALER` / `ML.MIN_MAX_SCALER` / `ML.ROBUST_SCALER` / `ML.MAX_ABS_SCALER` / `ML.NORMALIZER` | `bigquery-ml` | Numerical Scaling | None | On-demand OK | GA | `bigquery-ml/narrative/scalers.md` |
 | `ML.ONE_HOT_ENCODER` / `ML.LABEL_ENCODER` / `ML.MULTI_HOT_ENCODER` | `bigquery-ml` | Categorical Encoding | None | On-demand OK | GA | `bigquery-ml/narrative/encoding.md` |
@@ -87,16 +87,17 @@ Most BigQuery ML and BigQuery AI features run on standard on-demand pricing, **e
 | `AI.GENERATE_TABLE` | `bigquery-ai` | Structured TVF Generation | `CLOUD_RESOURCE` (`roles/aiplatform.user`) | On-demand OK | GA | `bigquery-ai/narrative/ai_generate_table.md` |
 | `AI.GENERATE_TEXT` / `ML.GENERATE_TEXT` | `bigquery-ai` | Remote Model Text TVF | `CLOUD_RESOURCE` (`roles/aiplatform.user`) | On-demand OK | GA | `bigquery-ai/narrative/ai_generate_text.md` |
 | `AI.COUNT_TOKENS` | `bigquery-ai` | Local Token Estimator | None | On-demand OK | GA | `bigquery-ai/narrative/ai_count_tokens.md` |
-| `AI.IF` | `bigquery-ai` | Managed Boolean Filter | End-user creds (Connection optional) | On-demand OK | GA (`optimization_mode` Preview) | `bigquery-ai/narrative/ai_if.md` |
+| `AI.IF` | `bigquery-ai` | Managed Boolean Filter | End-user creds (Connection optional) | On-demand OK | GA | `bigquery-ai/narrative/ai_if.md` |
 | `AI.SCORE` | `bigquery-ai` | Managed Numeric Rubric Scorer | End-user creds (Connection optional) | On-demand OK | GA | `bigquery-ai/narrative/ai_score.md` |
-| `AI.CLASSIFY` | `bigquery-ai` | Managed Category Classifier | End-user creds (Connection optional) | On-demand OK | GA (`optimization_mode` Preview) | `bigquery-ai/narrative/ai_classify.md` |
+| `AI.CLASSIFY` | `bigquery-ai` | Managed Category Classifier (single & multi-label optimized mode) | End-user creds (Connection optional) | On-demand OK | GA | `bigquery-ai/narrative/ai_classify.md` |
 | `AI.AGG` | `bigquery-ai` | Managed Aggregate Synthesis | End-user creds (Connection optional) | On-demand OK | GA | `bigquery-ai/narrative/ai_agg.md` |
 | `AI.TRANSLATE` | `bigquery-ai` | Managed Scalar Row Translation (`nmt` / `translation-llm`) | End-user creds (no Connection param; `roles/cloudtranslate.user`) | On-demand OK | GA | `bigquery-ai/narrative/ai_translate.md` |
-| `AI.EMBED` | `bigquery-ai` | Scalar Text / Multimodal Embedding | None for `embeddinggemma-300m`; Connection for multimodal | On-demand OK | GA (`model` Preview) | `bigquery-ai/narrative/ai_embed.md` |
+| `AI.EMBED` | `bigquery-ai` | Scalar Text / Multimodal Embedding | None for `embeddinggemma-300m` / `embeddinggemma-2`; Connection for multimodal | On-demand OK | GA (`embeddinggemma-2` Preview) | `bigquery-ai/narrative/ai_embed.md` |
 | `AI.GENERATE_EMBEDDING` / `ML.GENERATE_EMBEDDING` | `bigquery-ai` | Remote Model Embedding TVF (incl. Vertex MaaS open-source embedding models) | `CLOUD_RESOURCE` (`roles/aiplatform.user`) | On-demand OK | GA | `bigquery-ai/narrative/ai_generate_embedding.md` |
-| `AI.SIMILARITY` | `bigquery-ai` | Scalar Pairwise Semantic Similarity | None for `embeddinggemma-300m`; Connection for multimodal | On-demand OK | GA (`model` Preview) | `bigquery-ai/narrative/ai_similarity.md` |
+| `AI.SIMILARITY` | `bigquery-ai` | Scalar Pairwise Semantic Similarity | None for `embeddinggemma-300m`; Connection for multimodal | On-demand OK | GA | `bigquery-ai/narrative/ai_similarity.md` |
 | `VECTOR_SEARCH` | `bigquery-ai` | Vector & Hybrid RRF Search TVF | Only when query embedding uses remote model | On-demand OK (`ALTER VECTOR INDEX` needs Enterprise `BACKGROUND`) | GA / Preview (hybrid) | `bigquery-ai/narrative/vector_search.md` |
-| `AI.SEARCH` | `bigquery-ai` | Simplified Autonomous Search TVF | None (autonomous embedding column) | On-demand OK | GA (`mode` Preview) | `bigquery-ai/narrative/ai_search.md` |
+| `AI.SEARCH` | `bigquery-ai` | Simplified Autonomous / AI-Index Search & Rerank TVF | None for AI index / `embeddinggemma-300m`; EUC `roles/discoveryengine.viewer` for `rerank => TRUE` | On-demand OK (`CREATE AI INDEX` 1M rows; 100M w/ `BACKGROUND`) | GA (`mode`, `CREATE AI INDEX` Preview) | `bigquery-ai/narrative/ai_search.md` |
+| `AI.RANK` | `bigquery-ai` | Cross-Encoder Semantic Reranking TVF | EUC only (`discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`) | On-demand OK | GA | `bigquery-ai/narrative/ai_rank.md` |
 | `AI.FORECAST` | `bigquery-ai` | Zero-Training TimesFM Forecasting | None | On-demand OK | GA (2.5) / Preview (3.0) | `bigquery-ai/narrative/ai_forecast.md` |
 | `AI.DETECT_ANOMALIES` | `bigquery-ai` | Zero-Training TimesFM Anomalies | None | On-demand OK | GA | `bigquery-ai/narrative/ai_detect_anomalies.md` |
 | `AI.EVALUATE` | `bigquery-ai` | Zero-Training TimesFM / TabFM Eval | None | On-demand OK | GA (TS) / Preview (TabFM) | `bigquery-ai/narrative/ai_evaluate.md` |

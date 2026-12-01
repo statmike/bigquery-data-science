@@ -9,7 +9,7 @@
 - You need multi-label classification (items can belong to multiple categories)
 - You want BigQuery to auto-optimize classification prompts
 - You want to guide classification with few-shot `examples` (pairs of input → expected category)
-- You want cost-optimized classification at scale: `optimization_mode => 'MINIMIZE_COST'` with `embeddings` trains a local distilled model (~3,000 row minimum, single-label only)
+- You want cost-optimized classification at scale (**GA** `2026-11-17`): `optimization_mode => 'MINIMIZE_COST'` with `embeddings` trains a local distilled model (~3,000 row minimum, now supporting **both single-label and `output_mode => 'multi'`**)
 
 **Alternatives:**
 - `functions/ai_generate` (`AI.GENERATE`) — Full control with output_schema for custom classification logic
@@ -238,27 +238,68 @@ FROM UNNEST(['Orange', 'Blueberry', 'Mango', 'Peach', 'Lemon']) AS fruit
 client.query(query).to_dataframe()
 ```
 
-### Optimized mode: `optimization_mode` and `embeddings` (Preview)
+### 8. Optimized mode with multi-label output — `optimization_mode => 'MINIMIZE_COST'` (GA)
 
-For large-scale classification (≥3,000 rows), `AI.CLASSIFY` supports an optimized mode that trains a local distilled model using embeddings:
+Promoted to **GA (`2026-11-17`)**, optimized mode on `AI.CLASSIFY` now supports **`output_mode => 'multi'`** (as well as single-label classification) and surfaces relative quality and optimization savings in both the **Job information** pane and `INFORMATION_SCHEMA.JOBS.gen_ai_stats.function_stats[].cost_optimization_stats`.
 
-```sql
+- **`optimization_mode => 'MINIMIZE_COST'`** (default when `embeddings` is provided) — labels a stratified sample with Gemini, trains a local distilled classifier over `embeddings`, **enforces an automatic per-category F1 quality gate** (failing explicitly if any category's distilled approximation is too weak), and scores remaining rows locally.
+- **`optimization_mode => 'MAXIMIZE_QUALITY'`** — always uses the remote LLM.
+- **`embeddings`** — pass `ARRAY<FLOAT64>` (below we compute them inline with built-in GA `embeddinggemma-300m` at `$0` Vertex embedding cost) or rely on an autonomous embedding column.
+- **Constraint:** Requires `~3,000+` rows; `max_error_ratio` is not supported with `MINIMIZE_COST`.
+
+```python
+import time
+
+opt_query = '''
+WITH docs AS (
+  SELECT title, AI.EMBED(title, model => 'embeddinggemma-300m').result AS emb
+  FROM (
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions`
+     WHERE tags LIKE '%sql%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1200)
+    UNION ALL
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions`
+     WHERE tags LIKE '%android%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1200)
+    UNION ALL
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions`
+     WHERE tags LIKE '%css%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1200)
+  )
+)
 SELECT
-  ticket,
-  AI.CLASSIFY(
-    ticket,
-    ['billing', 'technical', 'shipping', 'other'],
-    embeddings => AI.EMBED(ticket),
+  COUNT(*) AS total_rows,
+  COUNTIF('sql' IN UNNEST(cats)) AS sql_cnt,
+  COUNTIF('android' IN UNNEST(cats)) AS android_cnt,
+  COUNTIF('css' IN UNNEST(cats)) AS css_cnt
+FROM (
+  SELECT AI.CLASSIFY(
+    title,
+    [('sql', 'SQL databases, queries, SELECT, JOIN, PostgreSQL, MySQL, BigQuery'),
+     ('android', 'Android mobile app development, Kotlin, Android Studio, Jetpack, APK'),
+     ('css', 'CSS styling, HTML layout, flexbox, grid, Bootstrap, Tailwind, TailwindCSS')],
+    output_mode => 'multi',
+    embeddings => emb,
     optimization_mode => 'MINIMIZE_COST'
-  ) AS category
-FROM `my_dataset.support_tickets`  -- needs ~3,000+ rows
-```
+  ) AS cats
+  FROM docs
+)
+'''
+job = client.query(opt_query, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+display(job.to_dataframe())
 
-- `optimization_mode => 'MINIMIZE_COST'` (default when `embeddings` provided) — trains a local model, dramatically reducing Gemini calls
-- `optimization_mode => 'MAXIMIZE_QUALITY'` — always uses the remote LLM (ignores embeddings)
-- `embeddings` can be generated on-the-fly with `AI.EMBED(...)` or pre-materialized
-- **Single-label only** — `output_mode => 'multi'` is not supported in optimized mode
-- Not demoed here because the minimum ~3,000 row requirement exceeds our example data size
+# Inspect cost_optimization_stats from INFORMATION_SCHEMA.JOBS.gen_ai_stats
+time.sleep(2)
+stats_df = client.query(f'''
+SELECT
+  fs.function_name,
+  fs.num_processed_rows,
+  fs.cost_optimization_stats.num_cost_optimized_rows,
+  fs.cost_optimization_stats.message
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.function_stats) AS fs
+WHERE job_id = '{job.job_id}'
+  AND statement_type != 'SCRIPT'
+''').to_dataframe()
+display(stats_df)
+```
 
 ---
 ## Examples — Multimodal with ObjectRef
@@ -343,7 +384,7 @@ OPTIONS (
 print('Object table ai_classify_docs ready')
 ```
 
-### 8. Classify a document
+### 9. Classify a document
 
 Pass the object table's `ref` column directly to `AI.CLASSIFY`.
 
@@ -361,7 +402,7 @@ FROM
 client.query(query).to_dataframe()
 ```
 
-### 9. Classify documents with category descriptions
+### 10. Classify documents with category descriptions
 
 Add descriptions to guide the model when distinguishing between similar document types.
 

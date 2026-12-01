@@ -110,21 +110,36 @@ FROM UNNEST([
 
 
 -- =============================================================================
--- Example 6: Built-in model (no Vertex AI charges)
+-- Example 6: Built-in models (no Vertex AI / Agent Platform charges)
 -- =============================================================================
+-- Two built-in models run directly inside BigQuery:
+--   - 'embeddinggemma-300m' (GA 2026-11-24): 768 dims, 2,048-token max, best
+--     for short strings (<= 128 tokens), BQ slots only (no token billing),
+--     accepts task_type.
+--   - 'embeddinggemma-2' (Preview 2026-11-23): 768 dims, 8,192-token context
+--     window for long text and code, BQ compute + model input tokens (no Agent
+--     Platform charges). Rejects task_type, endpoint, title, model_params,
+--     and connection_id.
 SELECT
   text,
   ARRAY_LENGTH((AI.EMBED(
     content => text,
     model => 'embeddinggemma-300m'
-  )).result) AS embedding_dimensions
-FROM UNNEST(['BigQuery is a data warehouse.', 'Cloud computing scales on demand.']) AS text;
+  )).result) AS gemma_300m_dims,
+  ARRAY_LENGTH((AI.EMBED(
+    content => text,
+    model => 'embeddinggemma-2'
+  )).result) AS gemma_2_dims
+FROM UNNEST([
+  'BigQuery is a data warehouse.',
+  REPEAT('Long-context BigQuery SQL and Python code documentation. ', 150)
+]) AS text;
 
 
 -- =============================================================================
 -- Example 7: Comparing embedding models
 -- =============================================================================
-SELECT 'gemini-embedding-2 (primary)' AS model,
+SELECT 'gemini-embedding-2 (primary GA)' AS model,
   ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', endpoint => 'gemini-embedding-2')).result) AS dims
 UNION ALL
 SELECT 'gemini-embedding-001',
@@ -133,7 +148,10 @@ UNION ALL
 SELECT 'text-embedding-005',
   ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', endpoint => 'text-embedding-005')).result)
 UNION ALL
-SELECT 'embeddinggemma-300m (built-in)',
+SELECT 'embeddinggemma-2 (built-in Preview, 8192 ctx)',
+  ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', model => 'embeddinggemma-2')).result)
+UNION ALL
+SELECT 'embeddinggemma-300m (built-in GA, 2048 ctx)',
   ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', model => 'embeddinggemma-300m')).result);
 
 

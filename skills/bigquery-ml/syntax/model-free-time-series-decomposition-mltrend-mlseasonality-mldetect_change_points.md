@@ -11,7 +11,7 @@
 - **documentation:** [ML.TREND](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-trend) · [ML.SEASONALITY](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-seasonality) · [ML.DETECT_CHANGE_POINTS](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-detect-change-points)
 - **Type:** Table-valued (TVF).
 - **Applies to models:** None — model-free. `ML.TREND`/`ML.SEASONALITY` run the `ARIMA_PLUS` decomposition without materializing a model.
-- **Status:** **Preview** as of 2026-08-20. **Connection required:** No.
+- **Status:** **GA** (promoted `2026-11-24`). **Connection required:** No.
 
 **Syntax** (as the server enumerates it when handed a bad argument):
 ```sql

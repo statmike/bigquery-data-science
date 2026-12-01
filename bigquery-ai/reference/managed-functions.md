@@ -43,7 +43,7 @@
 These are higher-level "managed" AI functions that provide **simplified interfaces** and **managed prompt or service execution** for common tasks without `CREATE MODEL` DDL.
 
 **Key characteristics:**
-- All five managed functions — `AI.IF`, `AI.SCORE`, `AI.CLASSIFY`, `AI.AGG`, and `AI.TRANSLATE` — are **GA** (optimized distillation mode via `embeddings` / `optimization_mode` on `AI.IF` and `AI.CLASSIFY` remains in **Preview**).
+- All five managed functions — `AI.IF`, `AI.SCORE`, `AI.CLASSIFY`, `AI.AGG`, and `AI.TRANSLATE` — are **GA**, including optimized distillation mode (`embeddings` / `optimization_mode`) on `AI.IF` and `AI.CLASSIFY` (promoted to **GA** `2026-11-17`, now supporting **`output_mode => 'multi'`** on `AI.CLASSIFY` and reporting relative quality/savings in the Job Information pane and `INFORMATION_SCHEMA.JOBS.gen_ai_stats.function_stats[].cost_optimization_stats`).
 - `AI.IF`, `AI.SCORE`, `AI.CLASSIFY`, and `AI.TRANSLATE` are **scalar functions** returning simple values (`BOOL`, `FLOAT64`, `STRING` / `ARRAY<STRING>`, or `STRING` / `STRUCT` when `return_details => TRUE` on `AI.TRANSLATE`).
 - `AI.AGG` is an **aggregate function** (like `SUM`, `COUNT`) that returns `STRING` (or `STRUCT` with `output_schema`) — one result per `GROUP BY` group.
 - `AI.IF`, `AI.SCORE`, `AI.CLASSIFY`, and `AI.AGG` call Gemini using **dynamic shared quota (DSQ)** only (no Provisioned Throughput support) and automatically choose a cost/quality-balanced model when `endpoint` is omitted.
@@ -60,7 +60,7 @@ These are higher-level "managed" AI functions that provide **simplified interfac
 
 | Feature | AI.IF | AI.SCORE | AI.CLASSIFY | AI.AGG | AI.TRANSLATE |
 |---------|-------|----------|-------------|--------|--------------|
-| **Release Status** | GA (`embeddings` / `optimization_mode` Preview) | GA | GA (`embeddings` / `optimization_mode` Preview) | GA | GA |
+| **Release Status** | GA (optimized mode **GA**) | GA | GA (optimized mode **GA**, multi-label supported) | GA | GA |
 | **Function Type** | Scalar | Scalar | Scalar | Aggregate | Scalar |
 | **Backend Service** | Vertex AI Gemini | Vertex AI Gemini | Vertex AI Gemini | Vertex AI Gemini | Cloud Translation (`nmt` \| `translation-llm`) |
 | **Return Type** | `BOOL` | `FLOAT64` | `STRING` or `ARRAY<STRING>` | `STRING` or `STRUCT` (`output_schema`) | `STRING` or `STRUCT` (`return_details => TRUE`) |
@@ -70,7 +70,7 @@ These are higher-level "managed" AI functions that provide **simplified interfac
 | **Connection (`connection_id`)** | Optional (EUC default) | Optional (EUC default) | Optional (EUC default) | Optional (EUC default) | Not supported (EUC only) |
 | **Multimodal Support** | Yes (`STRUCT` prompt) | Yes (tuple `(text, ref)`) | Yes (direct `ref` or `STRUCT`) | Yes (`STRUCT(ref)`) | No (`STRING` only) |
 | **Few-shot Examples** | Yes (`examples`) | No | Yes (`examples`) | No | No |
-| **Optimized Mode** | Yes (`optimization_mode`, `embeddings` — Preview) | No | Yes (`optimization_mode`, `embeddings` — Preview) | No | No |
+| **Optimized Mode** | Yes (`optimization_mode`, `embeddings` — **GA**) | No | Yes (`optimization_mode`, `embeddings` — **GA**, single & multi-label) | No | No |
 | **Error Return** | `NULL` | `NULL` | `NULL` | `NULL` (partial on partial failure) | `NULL`, or `STRUCT` (`status != 'OK'`) with `return_details => TRUE` |
 | **Provisioned Throughput** | Not supported (DSQ only) | Not supported (DSQ only) | Not supported (DSQ only) | Not supported (DSQ only) | N/A (Cloud Translation quota) |
 
@@ -103,8 +103,8 @@ AI.IF(
 | `EXAMPLES` | ARRAY\<STRUCT\<STRING, BOOL\>\> | Optional | Few-shot examples to guide the model. Each struct maps an example input string to an expected BOOL output. Example: `[("I love this product", TRUE), ("The product performed well", FALSE)]`. |
 | `CONNECTION` | STRING | Optional | Connection to use, format: `[PROJECT_ID].LOCATION.CONNECTION_ID`. If not specified, end-user credentials are used. |
 | `ENDPOINT` | STRING | Optional | Vertex AI endpoint. Any GA or preview Gemini model (e.g., `'gemini-3.8-flash'` or `'gemini-4-argon'`; defaults to `'gemini-3.5-flash-lite'` / cost-quality auto-selection when omitted). If not specified, BigQuery ML dynamically chooses a model for best cost-to-quality tradeoff. |
-| `EMBEDDINGS` | (Preview) | Optional | Embeddings for optimized mode. Can be generated on-the-fly via `AI.EMBED(...)` or pre-materialized. If autonomous embedding generation is enabled on the table, BigQuery automatically uses the embeddings. |
-| `OPTIMIZATION_MODE` | STRING | Optional (Preview) | `MINIMIZE_COST` (default when embeddings provided — trains a local distilled model, up to 230x token reduction) or `MAXIMIZE_QUALITY` (always uses remote LLM). Requires ~3,000 rows minimum. |
+| `EMBEDDINGS` | `ARRAY<FLOAT64>` (or mapping array) | Optional (**GA**) | Embeddings for optimized mode. Can be generated on-the-fly via `AI.EMBED(..., model => 'embeddinggemma-300m').result` or pre-materialized. If autonomous embedding generation is enabled on the table, BigQuery automatically uses the embeddings. |
+| `OPTIMIZATION_MODE` | STRING | Optional (**GA**) | `MINIMIZE_COST` (default when embeddings provided — trains a local distilled model, up to 230x token reduction; fails with an explicit per-category F1 quality gate error if the distilled model cannot faithfully approximate the LLM) or `MAXIMIZE_QUALITY` (always uses remote LLM). Requires ~3,000 rows minimum. Inspect savings and quality in Job Information and `INFORMATION_SCHEMA.JOBS.gen_ai_stats.function_stats[].cost_optimization_stats`. |
 | `MAX_ERROR_RATIO` | FLOAT64 | Optional | Range 0.0–1.0, default 1.0. If the error ratio exceeds this threshold, the query fails with an error describing the most frequent error types. Not supported when `optimization_mode` is `MINIMIZE_COST`. |
 
 **Outputs:**
@@ -120,7 +120,7 @@ AI.IF(
 - BigQuery optimizes queries to reduce Gemini calls. Place non-AI filters alongside `AI.IF` -- non-AI filters are evaluated first (e.g., `WHERE AI.IF(...) AND category = 'tech'`).
 - Do not use the global endpoint if you have data processing location requirements.
 
-**Limitations:** Returns `NULL` on error (no detailed error info). No model parameter control (`temperature`, `top_p`, etc.) unlike `AI.GENERATE_BOOL`. At most one video object per input. Optimized mode (`embeddings` / `optimization_mode`, Preview) requires ~3,000 rows minimum; only string columns are supported for multi-column prompts in optimized mode.
+**Limitations:** Returns `NULL` on error (no detailed error info). No model parameter control (`temperature`, `top_p`, etc.) unlike `AI.GENERATE_BOOL`. At most one video object per input. Optimized mode (`embeddings` / `optimization_mode`, **GA** `2026-11-17`) requires ~3,000 rows minimum, does not accept `max_error_ratio` with `MINIMIZE_COST`, and only string columns are supported for multi-column prompts in optimized mode.
 
 **Locations:** All regions supporting Gemini models, plus US and EU multi-regions.
 
@@ -211,8 +211,8 @@ AI.CLASSIFY(
 | `CONNECTION` | STRING | Optional | Connection to use, format: `[PROJECT_ID].LOCATION.CONNECTION_ID`. |
 | `ENDPOINT` | STRING | Optional | Vertex AI endpoint (e.g., `'gemini-3.8-flash'` or `'gemini-4-argon'`; defaults to `'gemini-3.5-flash-lite'` / cost-quality auto-selection when omitted). If not specified, BigQuery dynamically chooses a model. |
 | `OUTPUT_MODE` | STRING | Optional | `'single'` or `'multi'`. Changes return type to ARRAY\<STRING\>. |
-| `EMBEDDINGS` | (Preview) | Optional | Embeddings for optimized mode, same as AI.IF. |
-| `OPTIMIZATION_MODE` | STRING | Optional (Preview) | `MINIMIZE_COST` or `MAXIMIZE_QUALITY`. Same as AI.IF. Note: `output_mode => 'multi'` is NOT supported in optimized mode. |
+| `EMBEDDINGS` | `ARRAY<FLOAT64>` (or mapping array) | Optional (**GA**) | Embeddings for optimized mode, same as `AI.IF`. |
+| `OPTIMIZATION_MODE` | STRING | Optional (**GA**) | `MINIMIZE_COST` or `MAXIMIZE_QUALITY`. Promoted to **GA** (`2026-11-17`) — **now supports `output_mode => 'multi'`** as well as single-label classification. Inspect quality/savings in Job Information and `gen_ai_stats.function_stats[].cost_optimization_stats`. Enforces an automatic F1 quality gate and refuses distillation if categories fall below threshold. |
 | `MAX_ERROR_RATIO` | FLOAT64 | Optional | Range 0.0–1.0, default 1.0. Not supported when `optimization_mode` is `MINIMIZE_COST`. |
 
 **Categories from a table column (using DECLARE):**
@@ -241,7 +241,7 @@ FROM `bigquery-public-data.bbc_news.fulltext`;
 - Use `output_mode => 'multi'` when items may belong to multiple categories.
 - Materialize `AI.CLASSIFY` predictions once to a table and score them against ground-truth labels with model-free [`ML.METRICS`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics) to compute deterministic `precision`, `recall`, `accuracy`, and `f1_score` (overall or per segment via `segment_by_cols`) at zero additional token cost.
 
-**Limitations:** Returns `NULL` on error. Categories must be string literals in the array (unless using a `DECLARE` variable). No model parameter control. `output_mode => 'multi'` is not supported in optimized mode. Optimized mode (`embeddings` / `optimization_mode`, Preview) requires ~3,000 rows minimum; only string columns are supported for multi-column inputs.
+**Limitations:** Returns `NULL` on error. Categories must be string literals in the array (unless using a `DECLARE` variable). No model parameter control. Optimized mode (`embeddings` / `optimization_mode`, **GA** `2026-11-17`, supporting both single-label and `output_mode => 'multi'`) requires ~3,000 rows minimum, rejects `max_error_ratio` with `MINIMIZE_COST`, and supports string columns only for multi-column inputs.
 
 **Locations:** All regions supporting Gemini models, plus US and EU multi-regions.
 

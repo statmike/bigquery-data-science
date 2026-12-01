@@ -9,7 +9,7 @@
 - You need simple true/false classification without managing prompts
 - You want BigQuery to auto-optimize your AI calls (query plan optimization)
 - You want to guide evaluation with few-shot `examples` (pairs of input → expected BOOL)
-- You want cost-optimized evaluation at scale: `optimization_mode => 'MINIMIZE_COST'` with `embeddings` trains a local distilled model (up to 230x token reduction, ~3,000 row minimum)
+- You want cost-optimized evaluation at scale: `optimization_mode => 'MINIMIZE_COST' (GA)` with `embeddings` trains a local distilled model (up to 230x token reduction, ~3,000 row minimum)
 
 **Alternatives:**
 - `functions/ai_generate_bool` (`AI.GENERATE_BOOL`) — More control over model and parameters, returns STRUCT
@@ -215,26 +215,62 @@ FROM UNNEST(['Tokyo', 'Paris', 'Sydney', 'Ottawa', 'Munich']) AS city
 client.query(query).to_dataframe()
 ```
 
-### Optimized mode: `optimization_mode` and `embeddings` (Preview)
+### 8. Optimized mode: `optimization_mode => 'MINIMIZE_COST'` (GA)
 
-For large-scale evaluation (≥3,000 rows), `AI.IF` supports an optimized mode that trains a local distilled model using embeddings. The reference page claims a reduction in token usage of up to **230x** — that is the documentation's number, not one measured here, and the last bullet explains why:
+Promoted to **GA (`2026-11-17`)**, optimized mode lets `AI.IF` train a local distilled model on ~3,000+ rows using input embeddings (or an autonomous embedding column), dramatically reducing Gemini token consumption and latency while automatically enforcing a Macro F1 quality gate against the LLM baseline.
 
-```sql
+- **`optimization_mode => 'MINIMIZE_COST'`** (default when `embeddings` is provided) — samples a subset for LLM labeling, trains a local distilled classifier, checks Macro F1 quality, and scores remaining rows locally.
+- **`optimization_mode => 'MAXIMIZE_QUALITY'`** — always routes every row to the remote LLM.
+- **`embeddings`** — accepts `ARRAY<FLOAT64>` (here generated inline with built-in GA `embeddinggemma-300m` at `$0` Vertex embedding cost) or uses autonomous embeddings automatically.
+- **Observability:** Inspect actual rows optimized and predicted Macro F1 in the **Job information** pane or via `INFORMATION_SCHEMA.JOBS.gen_ai_stats.function_stats[].cost_optimization_stats`.
+- **Constraint:** `max_error_ratio` is not supported when `optimization_mode => 'MINIMIZE_COST'`.
+
+```python
+import time
+
+opt_query = '''
+WITH docs AS (
+  SELECT title, AI.EMBED(title, model => 'embeddinggemma-300m').result AS emb
+  FROM (
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions`
+     WHERE tags LIKE '%python%' AND tags NOT LIKE '%android%' AND title IS NOT NULL
+       AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1750)
+    UNION ALL
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions`
+     WHERE tags LIKE '%android%' AND tags NOT LIKE '%python%' AND title IS NOT NULL
+       AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1750)
+  )
+)
 SELECT
-  review,
-  AI.IF(
-    CONCAT(review, ' is a positive review'),
-    embeddings => AI.EMBED(review),
+  COUNT(*) AS total_rows,
+  COUNTIF(is_android) AS android_rows
+FROM (
+  SELECT AI.IF(
+    CONCAT(title, ' is a question about Android mobile app development'),
+    embeddings => emb,
     optimization_mode => 'MINIMIZE_COST'
-  ) AS is_positive
-FROM `my_dataset.reviews`  -- needs ~3,000+ rows
-```
+  ) AS is_android
+  FROM docs
+)
+'''
+job = client.query(opt_query, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+display(job.to_dataframe())
 
-- `optimization_mode => 'MINIMIZE_COST'` (default when `embeddings` provided) — trains a local model, dramatically reducing Gemini calls
-- `optimization_mode => 'MAXIMIZE_QUALITY'` — always uses the remote LLM (ignores embeddings)
-- `embeddings` can be generated on-the-fly with `AI.EMBED(...)` or pre-materialized
-- If autonomous embedding generation is enabled on the table, BigQuery uses those embeddings automatically
-- Not demoed here because the minimum ~3,000 row requirement exceeds our example data size
+# Inspect cost_optimization_stats from INFORMATION_SCHEMA.JOBS.gen_ai_stats
+time.sleep(2)
+stats_df = client.query(f'''
+SELECT
+  fs.function_name,
+  fs.num_processed_rows,
+  fs.cost_optimization_stats.num_cost_optimized_rows,
+  fs.cost_optimization_stats.message
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.function_stats) AS fs
+WHERE job_id = '{job.job_id}'
+  AND statement_type != 'SCRIPT'
+''').to_dataframe()
+display(stats_df)
+```
 
 ---
 ## Examples — Multimodal with ObjectRef
@@ -286,7 +322,7 @@ else:
     print(f'Already exists: gs://{BUCKET}/{_prefix}/invoice_001.pdf')
 ```
 
-### 8. Evaluate a condition on a document
+### 9. Evaluate a condition on a document
 
 Pass a document via ObjectRef in a STRUCT prompt to evaluate a boolean condition.
 

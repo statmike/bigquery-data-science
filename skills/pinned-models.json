@@ -8,6 +8,7 @@
     "gemini-embedding-2",
     "multimodalembedding@001",
     "embeddinggemma-300m",
+    "embeddinggemma-2",
     "semantic-ranker-default@latest",
     "nmt",
     "translation-llm"

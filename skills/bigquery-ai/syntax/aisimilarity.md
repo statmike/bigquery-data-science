@@ -18,12 +18,12 @@ AI.SIMILARITY(
 )
 ```
 
-**Syntax (text with built-in model — Preview):**
+**Syntax (text with built-in model — GA):**
 ```sql
 AI.SIMILARITY(
   content1 => 'CONTENT1',
   content2 => 'CONTENT2',
-  model => 'MODEL'
+  model => 'embeddinggemma-300m'
 )
 ```
 
@@ -45,7 +45,7 @@ AI.SIMILARITY(
 | `content1` | STRING, ObjectRef, or ObjectRefRuntime | Required | First value to compare. An `ObjectRef` is enough — no signing step. For `gemini-embedding-2`: can be a STRING, an `ObjectRef`, or a STRUCT (text, images, audio, video, PDFs). |
 | `content2` | STRING, ObjectRef, or ObjectRefRuntime | Required | Second value to compare. Same types as `content1`. |
 | `endpoint` | STRING | Required (unless `model` specified) | Embedding model endpoint (e.g., `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-005`, `multimodalembedding@001`). |
-| `model` | STRING | Optional (Preview) | Built-in text embedding model. Only supported value: `embeddinggemma-300m`. When specified, cannot use `endpoint`, `model_params`, or `connection_id`. No Vertex AI charges. |
+| `model` | STRING | Optional (**GA**) | Built-in text embedding model. Only supported value: **`embeddinggemma-300m`** (**GA** `2026-11-24`; `embeddinggemma-2` is rejected by `AI.SIMILARITY`: `Model embeddinggemma-2 is not supported for AI.SIMILARITY.`). When specified, cannot use `endpoint`, `model_params`, or `connection_id`. No Vertex AI charges. |
 | `model_params` | JSON literal | Optional | For `gemini-embedding-2`, `gemini-embedding-001`, and `text-embedding-005`: camelCase `JSON '{"outputDimensionality": 768}'`. For `multimodalembedding@001`: `JSON '{"dimension": 512}'`. |
 | `connection_id` | STRING | Optional for text; Required for multimodal | Connection in format `PROJECT_ID.LOCATION.CONNECTION_ID`. |
 
@@ -61,7 +61,7 @@ AI.SIMILARITY(
 | Indexing | No vector indexes | Designed to use vector indexes for ANN search |
 | Use case | Small comparisons, prototyping | Large-scale semantic search, RAG |
 
-**Supported models:** Same models as AI.EMBED: `embeddinggemma-300m` (built-in, Preview), `gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`, `gemini-embedding-2` (multimodal, GA), `multimodalembedding@001`.
+**Supported models:** Same Vertex AI models as `AI.EMBED`, plus built-in **`embeddinggemma-300m`** (**GA** `2026-11-24`). Note: `embeddinggemma-2` is currently supported in `AI.EMBED` only (rejected by `AI.SIMILARITY`). Vertex AI endpoints: `gemini-embedding-2` (multimodal, GA), `gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`, `multimodalembedding@001`.
 
 **Best practices:**
 - Use for small comparisons and prototyping. Use VECTOR_SEARCH for large-scale searches.

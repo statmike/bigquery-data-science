@@ -132,9 +132,9 @@ See the [Unstructured Data Infrastructure](reference/unstructured-data-infrastru
 
 | Function | Examples | Type | Status | Returns | Multimodal | What It Does |
 |----------|----------|------|--------|---------|------------|--------------|
-| `AI.IF` | [notebook](functions/ai_if/ai_if.ipynb) · [sql](functions/ai_if/ai_if.sql) | Scalar | GA (`optimization_mode` Preview) | BOOL | STRUCT prompt | Evaluate a natural language condition. Optimizes query plan to reduce Gemini calls. |
+| `AI.IF` | [notebook](functions/ai_if/ai_if.ipynb) · [sql](functions/ai_if/ai_if.sql) | Scalar | GA | BOOL | STRUCT prompt | Evaluate a natural language condition. Supports GA optimized distillation mode (`optimization_mode => 'MINIMIZE_COST'`). |
 | `AI.SCORE` | [notebook](functions/ai_score/ai_score.ipynb) · [sql](functions/ai_score/ai_score.sql) | Scalar | GA | FLOAT64 | Tuple | Rate inputs on a scale you describe. Auto-generates a scoring rubric. |
-| `AI.CLASSIFY` | [notebook](functions/ai_classify/ai_classify.ipynb) · [sql](functions/ai_classify/ai_classify.sql) | Scalar | GA (`optimization_mode` Preview) | STRING or ARRAY | Direct | Classify inputs into categories you provide. Supports multi-label. |
+| `AI.CLASSIFY` | [notebook](functions/ai_classify/ai_classify.ipynb) · [sql](functions/ai_classify/ai_classify.sql) | Scalar | GA | STRING or ARRAY | Direct | Classify inputs into categories you provide. Supports multi-label and GA optimized distillation mode (`MINIMIZE_COST`, single & multi-label). |
 | `AI.AGG` | [notebook](functions/ai_agg/ai_agg.ipynb) · [sql](functions/ai_agg/ai_agg.sql) | Aggregate | GA | STRING or STRUCT | Direct | Aggregate data with natural language instructions. Auto-batches beyond context window; supports structured output via output_schema. |
 | `AI.TRANSLATE` | [notebook](functions/ai_translate/ai_translate.ipynb) · [sql](functions/ai_translate/ai_translate.sql) | Scalar | GA | STRING or STRUCT | — | Translate text per row into a target language (literal or per-row column) via Cloud Translation `nmt` or `translation-llm`; `return_details => TRUE` returns `status = 'OK'` and `$.detected_language_code`. |
 
@@ -142,12 +142,13 @@ See the [Unstructured Data Infrastructure](reference/unstructured-data-infrastru
 
 | Function | Examples | Type | Status | Requires Model | Multimodal | What It Does |
 |----------|----------|------|--------|----------------|------------|--------------|
-| `AI.EMBED` | [notebook](functions/ai_embed/ai_embed.ipynb) · [sql](functions/ai_embed/ai_embed.sql) | Scalar | GA (`model` Preview) | No | Content param | Create text or image embeddings via Vertex AI endpoints (GA) or in-BigQuery `model => 'embeddinggemma-300m'` (Preview). |
+| `AI.EMBED` | [notebook](functions/ai_embed/ai_embed.ipynb) · [sql](functions/ai_embed/ai_embed.sql) | Scalar | GA (`embeddinggemma-2` Preview) | No | Content param | Create text or multimodal embeddings via Vertex AI endpoints (GA), built-in `embeddinggemma-300m` (GA, BQ slots only), or long-context `embeddinggemma-2` (Preview, 8,192 ctx). |
 | `AI.GENERATE_EMBEDDING` | [notebook](functions/ai_generate_embedding/ai_generate_embedding.ipynb) · [sql](functions/ai_generate_embedding/ai_generate_embedding.sql) | TVF | GA | Yes | Content param | Create embeddings from text, images, or video via a remote model. |
 | `ML.GENERATE_EMBEDDING` | [notebook](functions/ml_generate_embedding/ml_generate_embedding.ipynb) · [sql](functions/ml_generate_embedding/ml_generate_embedding.sql) | TVF | GA | Yes | Content param | Legacy predecessor to AI.GENERATE_EMBEDDING. Use AI.GENERATE_EMBEDDING for new work. |
-| `AI.SIMILARITY` | [notebook](functions/ai_similarity/ai_similarity.ipynb) · [sql](functions/ai_similarity/ai_similarity.sql) | Scalar | GA (`model` Preview) | No | Content param | Cosine similarity between two inputs via Vertex AI endpoints (GA) or `model => 'embeddinggemma-300m'` (Preview). |
+| `AI.SIMILARITY` | [notebook](functions/ai_similarity/ai_similarity.ipynb) · [sql](functions/ai_similarity/ai_similarity.sql) | Scalar | GA | No | Content param | Cosine similarity between two inputs via Vertex AI endpoints (GA) or built-in `model => 'embeddinggemma-300m'` (GA). |
 | `VECTOR_SEARCH` | [notebook](functions/vector_search/vector_search.ipynb) · [sql](functions/vector_search/vector_search.sql) | TVF | GA (single-search/hybrid syntax Preview) | No | — | Top-K nearest neighbor search on pre-computed embeddings. Supports vector indexes and hybrid (semantic + keyword) search. |
-| `AI.SEARCH` | [notebook](functions/ai_search/ai_search.ipynb) · [sql](functions/ai_search/ai_search.sql) | TVF | GA (`mode` Preview) | No | — | Semantic or hybrid search on tables with autonomous embedding generation. |
+| `AI.SEARCH` | [notebook](functions/ai_search/ai_search.ipynb) · [sql](functions/ai_search/ai_search.sql) | TVF | GA (`mode`, `CREATE AI INDEX` Preview) | No | — | Semantic, hybrid, and reranked (`rerank => TRUE`, GA) search on autonomous-embedding or AI-indexed (`CREATE AI INDEX`) tables. |
+| `AI.RANK` | [notebook](functions/ai_rank/ai_rank.ipynb) · [sql](functions/ai_rank/ai_rank.sql) | TVF | GA | No | — | Cross-encoder semantic reranker TVF (Discovery Engine EUC) that scores query + text jointly and returns `rank`, `score`, and passthrough columns. |
 
 **Hybrid search is a capability, not a function.** There is no `HYBRID_SEARCH` in BigQuery SQL. Combine semantic and keyword matching either through `VECTOR_SEARCH`'s `lexical_search_columns` argument (single-query syntax only) or through `AI.SEARCH`'s `mode => 'HYBRID'`. Neither requires a vector index. In hybrid mode the returned `distance` is a reciprocal-rank-fusion score rather than a distance.
 

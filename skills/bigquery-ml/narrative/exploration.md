@@ -2,7 +2,7 @@
 
 # Exploratory Data Analysis — `ML.DESCRIBE_DATA` and `ML.CORRELATION`
 
-Two model-free table-valued functions that answer the two questions you ask of a dataset before you model it. **`ML.DESCRIBE_DATA`** (GA) profiles every column — counts, nulls, min/max, quantiles, top values. **`ML.CORRELATION`** (Preview) measures what actually moves with a target column, across Pearson, Spearman, and Kendall, and slices the answer by every combination of the dimensions you name. Neither trains anything, neither needs a connection, and neither creates a model object.
+Two model-free table-valued functions that answer the two questions you ask of a dataset before you model it. **`ML.DESCRIBE_DATA`** (GA) profiles every column — counts, nulls, min/max, quantiles, top values. **`ML.CORRELATION`** (GA, promoted `2026-11-24`) measures what actually moves with a target column, across Pearson, Spearman, and Kendall, and slices the answer by every combination of the dimensions you name. Neither trains anything, neither needs a connection, and neither creates a model object.
 
 They belong together because the second one is only trustworthy after the first. This notebook runs them in that order on the same table, and the profile is what tells us the data needs cleaning before a single correlation is worth reading.
 

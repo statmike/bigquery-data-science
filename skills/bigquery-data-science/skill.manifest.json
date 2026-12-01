@@ -3,8 +3,8 @@
   "version": "0.13.1",
   "source_project": null,
   "narrative_sources": {},
-  "generated_date": "2026-11-17",
-  "source_commit": "192cb12",
+  "generated_date": "2026-12-01",
+  "source_commit": "447f2bf",
   "reference_files": [
     "cross-skill-playbooks.md",
     "namespace-matrix.md"
