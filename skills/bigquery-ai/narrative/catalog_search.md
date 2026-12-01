@@ -10,6 +10,7 @@ Semantic search understands *meaning*. Full-text search matches *tokens*. A prod
 4. **Materialize** the vectors into a second table and build a hybrid `CREATE VECTOR INDEX`
 5. **Sweep** `top_k` on a `VECTOR_SEARCH` with a separate lexical query value and measure how deep a lexical match can reach
 6. **Hit** the batch-vs-hybrid constraint on purpose
+7. **Rerank** top candidates with Stage 2 cross-encoder scoring (`AI.SEARCH(..., rerank => TRUE)` and `VECTOR_SEARCH` → `AI.RANK`, both GA)
 
 **What this demonstrates:**
 - Where pure semantic search fails: an exact SKU lookup, where the token was never embedded
@@ -21,7 +22,7 @@ Semantic search understands *meaning*. Full-text search matches *tokens*. A prod
 - Hybrid returns a fused rank score, not a distance — `1 - (1/(60 + rank_vector) + 1/(61 + rank_lexical))`, on a scale that is not comparable across modes
 - A vector index cannot be created on an autonomous-embedding column, which forces a two-table design
 
-**Functions used:** `functions/ai_embed` (`AI.EMBED`) | `functions/ai_search` (`AI.SEARCH`) | `functions/vector_search` (`VECTOR_SEARCH`)
+**Functions used:** `functions/ai_embed` (`AI.EMBED`) | `functions/ai_search` (`AI.SEARCH`) | `functions/vector_search` (`VECTOR_SEARCH`) | `functions/ai_rank` (`AI.RANK`)
 
 **Related:** `workflows/semantic_search` (Semantic Search System) compares manual embedding management against autonomous generation. This notebook is about *retrieval quality* — which signal wins for which query.
 
@@ -935,6 +936,81 @@ except Exception as e:
 ```
 
 ---
+## Step 8 — Stage 2 semantic reranking (`AI.SEARCH(..., rerank => TRUE)` & `VECTOR_SEARCH` → `AI.RANK`)
+
+Vector distance and hybrid RRF optimize Stage 1 **recall** at scale, but both score the query and each catalog row independently. Launched **GA (`2026-11-17`)**, cross-encoder reranking evaluates `NEED_QUERY` (`'a warm layer for a chilly hike'`) and each candidate's `search_text` **jointly** — available either inline inside **`AI.SEARCH(..., rerank => TRUE)`** on `workflow_catalog_auto` or as a standalone **`AI.RANK`** stage over indexed `VECTOR_SEARCH` candidates from `workflow_catalog_products` (requires `discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`, EUC).
+
+```python
+# 1. Inline cross-encoder reranking in AI.SEARCH (GA) on workflow_catalog_auto
+rerank_search_df = client.query(
+    f'''
+    SELECT
+      base.brand,
+      base.name,
+      base.category,
+      ROUND(distance, 4) AS vector_distance,
+      ROUND(rerank_score, 4) AS rerank_score
+    FROM AI.SEARCH(
+      TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_catalog_auto`,
+      'search_text',
+      @q,
+      top_k => 5,
+      rerank => TRUE,
+      options => '{{"reranker": {{"num_candidates": 25}}}}'
+    )
+    ''',
+    job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter('q', 'STRING', NEED_QUERY)]
+    ),
+).to_dataframe()
+print(f'=== AI.SEARCH(rerank => TRUE) — {NEED_QUERY} ===')
+display(rerank_search_df)
+
+# 2. Two-stage indexed VECTOR_SEARCH (top-30) -> AI.RANK (top-5) on workflow_catalog_products
+rerank_vec_df = client.query(
+    f'''
+    SELECT
+      rank AS rerank_position,
+      vector_rank,
+      ROUND(score, 4) AS rerank_score,
+      brand,
+      name,
+      category
+    FROM AI.RANK(
+      (
+        SELECT
+          ROW_NUMBER() OVER (ORDER BY distance ASC) AS vector_rank,
+          base.brand AS brand,
+          base.name AS name,
+          base.category AS category,
+          base.search_text AS search_text
+        FROM VECTOR_SEARCH(
+          TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_catalog_products`,
+          'embedding',
+          query_value => (AI.EMBED(
+            content => @q,
+            endpoint => 'gemini-embedding-2',
+            model_params => JSON '{{"outputDimensionality": 768}}'
+          )).result,
+          top_k => 30,
+          distance_type => 'COSINE'
+        )
+      ),
+      'search_text',
+      @q,
+      top_n => 5
+    )
+    ORDER BY rerank_position
+    ''',
+    job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ScalarQueryParameter('q', 'STRING', NEED_QUERY)]
+    ),
+).to_dataframe()
+print(f'=== Indexed VECTOR_SEARCH (top-30) -> AI.RANK (top-5) — {NEED_QUERY} ===')
+display(rerank_vec_df)
+```
+
+---
 ## Which retrieval signal, and when
 
 What each approach did with the queries this notebook ran:
@@ -951,7 +1027,8 @@ And how the two search functions compare as tools:
 
 | Feature | `AI.SEARCH` | `VECTOR_SEARCH` |
 |---------|-------------|-----------------|
-| **Setup** | Autonomous embedding column required | You supply an `ARRAY<FLOAT64>` column |
+| **Setup** | Autonomous embedding column or `CREATE AI INDEX` (Preview) | You supply an `ARRAY<FLOAT64>` column |
+| **Stage 2 reranking** | Inline `rerank => TRUE` (GA, single `STRING` col) | Pipe top-K candidates into standalone `AI.RANK` (GA) |
 | **Query embedding** | Automatic | You call `AI.EMBED` yourself |
 | **Lexical columns** | Only `column_to_search` | Any `STRING` columns, via `lexical_search_columns` |
 | **Separate lexical query text** | No | Yes, `lexical_search_query_value` |
@@ -962,4 +1039,4 @@ And how the two search functions compare as tools:
 
 Reach for `AI.SEARCH` when you want semantic search and no infrastructure. Reach for `VECTOR_SEARCH` with `lexical_search_columns` when your users type SKUs, part numbers, error codes or ticket IDs **together with** words describing what they want — that is the shape hybrid retrieval is built for, and the middle row of the table above is it.
 
-When the identifier is *all* the user typed, do not reach for retrieval at all. Hybrid search can find the row, but only from inside a `10 * top_k` pool and only if the page was sized for the depth the row happens to sit at, whereas `WHERE sku = @sku` is exact, instant, reads one row instead of ranking a pool of them, has no pool of its own, and cannot be outranked by a fusion score. Hybrid search widens and re-ranks an ambiguous query; it is not a substitute for a predicate.
+When the identifier is *all* the user typed, do not reach for retrieval at all. Hybrid search can find the row, but only from inside a `10 * top_k` pool and only if the page was sized for the depth the row happens to sit at, whereas `WHERE sku = @sku` is exact, instant, reads one row instead of ranking a pool of them, has no pool of its own, and cannot be outranked by a fusion score. Hybrid search widens recall on an ambiguous query; it is not a substitute for a predicate. Once Stage 1 retrieval (vector or hybrid) gathers top-25–30 candidates, add Stage 2 cross-encoder reranking (`AI.SEARCH(..., rerank => TRUE)` or `VECTOR_SEARCH` → `AI.RANK`) to maximize top-5 precision (see also `workflows/enterprise_search_rerank` (`workflows/enterprise_search_rerank/`) for `CREATE AI INDEX` + `embeddinggemma-2` + `gen_ai_stats` FinOps auditing).

@@ -27,7 +27,7 @@ Create a vector index with `CREATE VECTOR INDEX` — no changes to your `VECTOR_
 - `functions/ai_similarity` (`AI.SIMILARITY`) — Cosine similarity between two specific inputs
 - `functions/ai_embed` (`AI.EMBED`) — Create embeddings for individual values
 
-**Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/rag_pipeline` (RAG Pipeline) | `workflows/document_rag` (Document RAG Pipeline) | `workflows/catalog_search` (Catalog Search) | `workflows/log_analysis` (Log Analysis) | `workflows/image_deduplication` (Image Deduplication)
+**Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/rag_pipeline` (RAG Pipeline) | `workflows/document_rag` (Document RAG Pipeline) | `workflows/catalog_search` (Catalog Search) | `workflows/log_analysis` (Log Analysis) | `workflows/image_deduplication` (Image Deduplication) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/search_functions#vector_search) | `setup` (Setup guide)
 

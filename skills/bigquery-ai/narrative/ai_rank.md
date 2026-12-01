@@ -21,7 +21,7 @@
 - `functions/vector_search` (`VECTOR_SEARCH`) — Indexed ANN retrieval (and hybrid RRF) over pre-computed embeddings at millions-of-rows scale
 - `functions/ai_score` (`AI.SCORE`) — LLM-based rubric scoring on a custom criteria prompt (slower and pricier per row, but supports arbitrary numeric rubrics beyond search relevance)
 
-**Featured in:** `workflows/document_rag` (Document RAG Pipeline) | `workflows/catalog_search` (Catalog Search)
+**Featured in:** `workflows/document_rag` (Document RAG Pipeline) | `workflows/catalog_search` (Catalog Search) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-rank) | `setup` (Setup guide)
 

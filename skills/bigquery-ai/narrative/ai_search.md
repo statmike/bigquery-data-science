@@ -18,7 +18,7 @@
 - `functions/ai_rank` (`AI.RANK`) — Standalone cross-encoder semantic reranker for `VECTOR_SEARCH` results, arbitrary queries, or ranking a different column than searched
 - `functions/ai_similarity` (`AI.SIMILARITY`) — Compare two specific inputs directly
 
-**Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/catalog_search` (Catalog Search)
+**Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/catalog_search` (Catalog Search) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-search) | `setup` (Setup guide)
 
