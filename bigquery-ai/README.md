@@ -69,14 +69,15 @@ Workflows compose multiple AI functions together for end-to-end scenarios. See [
 
 | Workflow | Functions Used | Description |
 |----------|---------------|-------------|
+| [Enterprise Search, Reranking & FinOps](workflows/enterprise_search_rerank/) | CREATE AI INDEX, AI.EMBED (`embeddinggemma-2`/`300m`), AI.SEARCH (`rerank => TRUE`), VECTOR_SEARCH, AI.RANK, AI.CLASSIFY (`MINIMIZE_COST`), AI.AGG (`gemini-4-neon`) | Zero-ETL enterprise knowledge retrieval over `bbc_news.fulltext`: compares `CREATE AI INDEX` vs in-BigQuery embeddings, Stage 2 cross-encoder reranking (`AI.SEARCH(rerank => TRUE)` vs `VECTOR_SEARCH` → `AI.RANK`), GA multi-label `AI.CLASSIFY(MINIMIZE_COST)`, typed `AI.AGG(NOT NULL OPTIONS)`, and a live `INFORMATION_SCHEMA.JOBS.gen_ai_stats` FinOps audit |
 | [Data Enrichment](workflows/data_enrichment/) | AI.GENERATE (Google Search grounding + output_schema), AI.PREDICT | Fix misspellings and correct errors using grounded web lookups, then fill a missing structured attribute with TabFM |
 | [Content Analysis Pipeline](workflows/content_analysis/) | AI.GENERATE_TABLE, AI.CLASSIFY, AI.SCORE, AI.GENERATE, AI.AGG | Generate sample data, classify it, score it, and synthesize structured briefs with typed `AI.AGG` (`output_schema`) |
 | [Semantic Search System](workflows/semantic_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH | Build and query a semantic search index, three ways: manual, simplified, and hybrid |
-| [Catalog Search](workflows/catalog_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH | Hybrid retrieval over a real product catalog: what rank fusion does and does not buy you for exact-token lookups, with a corpus large enough to actually populate a vector index |
+| [Catalog Search](workflows/catalog_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH, AI.RANK | Hybrid retrieval + Stage 2 cross-encoder reranking (`AI.SEARCH(..., rerank => TRUE)` and `VECTOR_SEARCH` → `AI.RANK`) over a real 7,275-row product catalog with a populated vector index |
 | [RAG Pipeline](workflows/rag_pipeline/) | AI.GENERATE_TABLE, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | Generate a knowledge base, embed, search, answer questions |
-| [Document RAG](workflows/document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | Chunk real PDF documents in Cloud Storage with zero DDL (`AI.CHUNK_DOCUMENT`, plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`), embed chunks (`AI.EMBED`), retrieve with page provenance (`VECTOR_SEARCH`), and answer questions with grounded context (`AI.GENERATE`) |
-| [Time Series Intelligence](workflows/time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS | Forecast, detect anomalies, evaluate accuracy, explain changes by segment |
-| [Zero-Shot Tabular Prediction](workflows/tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM, scored and explained — no model training |
+| [Document RAG](workflows/document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.RANK, AI.GENERATE | Chunk real PDF documents in Cloud Storage with zero DDL (`AI.CHUNK_DOCUMENT`, plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`), embed chunks (`AI.EMBED`), retrieve + rerank (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3), and answer questions with grounded context (`AI.GENERATE`) |
+| [Time Series Intelligence](workflows/time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested via `ML.METRICS`), detect anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain changes by segment (`AI.KEY_DRIVERS`), and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
+| [Zero-Shot Tabular Prediction](workflows/tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, bit-identical, `80k` rows / `128` features), scored and explained — no model training |
 | [Metric Diagnostics](workflows/metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.CAUSAL_EFFECT, AI.GENERATE | Explain why a metric moved between two periods, project it forward, then narrate the drivers in plain language — and stop short of calling any of it causal. A placebo test with `AI.CAUSAL_EFFECT` at six dates where nothing happened returns a significant result at one of them, which is why the diagnostic steps stay descriptive |
 | [Document Intelligence](workflows/document_intelligence/) | AI.CLASSIFY, AI.GENERATE, AI.SCORE, AI.AGG | Classify mixed documents, extract key fields, score quality, and aggregate typed summaries with `AI.AGG` (`output_schema`) |
 | [Insurance Claims Adjustment](workflows/claims_adjustment/) | AI.IF, AI.SCORE, AI.CLASSIFY, AI.GENERATE, AI.AGG | Gate claimant photo quality (`AI.SCORE` + `AI.IF`), classify and sub-classify Auto and Roof claims (`AI.CLASSIFY`), route edge cases to human review, extract type-specific damage schemas (`AI.GENERATE`), and compile adjuster dispatch queues (`AI.AGG`) |
@@ -208,7 +209,7 @@ Two built-in foundation models sit behind these functions: **TimesFM** for time 
 | `AI.PREDICT` | [notebook](functions/ai_predict/ai_predict.ipynb) · [sql](functions/ai_predict/ai_predict.sql) | TVF | Preview | TabFM | Zero-shot regression and classification on structured data. Pass a training table and a prediction table in one call — no training step. |
 | `AI.EVALUATE` | [notebook](functions/ai_evaluate/ai_evaluate.ipynb) · [sql](functions/ai_evaluate/ai_evaluate.sql) | TVF | GA (TabFM branch Preview) | Both | Evaluate a TimesFM forecast (MAE, MSE, RMSE, MAPE, sMAPE, MASE) **or** a TabFM prediction (regression or classification metrics). |
 
-> **Two model versions, one default — pin it.** All three TimesFM functions — `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` — default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). The default has moved before with no release note announcing it, so unpinned queries silently change — pin `model` explicitly. TimesFM 3.0 moves to token-based pricing on 2026-12-01.
+> **Two model versions, one default — pin it.** All three TimesFM functions — `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` — default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). The default has moved before with no release note announcing it, so unpinned queries silently change — pin `model` explicitly. TimesFM 3.0 token-based pricing (`$0.05/1M` input tokens, `$0.20/1M` output tokens) is active as of `2026-12-01` — pin `context_window` explicitly to avoid defaulting `L = 2,048`.
 >
 > **Pinning is not the same as reproducibility.** `AI.EVALUATE` and `AI.DETECT_ANOMALIES` still return a different answer on a minority of runs with `model` *and* `context_window` pinned and the query cache off — 2 of 16 runs in the measured case, a ~32% swing in the reported error metric. `AI.FORECAST` is steadier but not immune (1 of 10 pinned TimesFM 2.5 runs differed in the third significant figure). Materialize these results once and read the stored table rather than re-running the function. Details in [Predictive AI](reference/predictive-ai.md).
 
@@ -244,11 +245,11 @@ flowchart TD
         M1 ~~~ M2 ~~~ M3
     end
 
-    subgraph EMB["3. Embeddings &amp; Semantic / Hybrid Search"]
+    subgraph EMB["3. Embeddings, Semantic / Hybrid Search & Reranking"]
         direction LR
-        E1["<b>Embedding Generation</b><br/>AI.EMBED (Scalar · No Model · Text &amp; Media)<br/>AI.GENERATE_EMBEDDING (TVF)"]
-        E2["<b>Vector &amp; Autonomous Search</b><br/>AI.SIMILARITY · VECTOR_SEARCH (+ Index)<br/>AI.SEARCH (Autonomous embedding column)"]
-        E3["<b>Hybrid Search Pattern</b><br/>VECTOR_SEARCH / AI.SEARCH (Semantic)<br/>+ SEARCH (BM25) + Reciprocal Rank Fusion"]
+        E1["<b>Embedding Generation</b><br/>AI.EMBED (gemini-embedding-2 · embeddinggemma)<br/>AI.GENERATE_EMBEDDING (TVF)"]
+        E2["<b>Vector, AI Index &amp; Autonomous Search</b><br/>AI.SIMILARITY · VECTOR_SEARCH (+ Index)<br/>AI.SEARCH (Autonomous or CREATE AI INDEX)"]
+        E3["<b>Hybrid &amp; Stage 2 Cross-Encoder Reranking</b><br/>Hybrid RRF + AI.RANK (GA)<br/>AI.SEARCH(..., rerank =&gt; TRUE)"]
         E1 ~~~ E2 ~~~ E3
     end
 
@@ -321,6 +322,7 @@ bigquery-ai/
 │   ├── ai_generate_embedding/
 │   ├── vector_search/
 │   ├── ai_search/
+│   ├── ai_rank/
 │   ├── ai_forecast/
 │   ├── ai_detect_anomalies/
 │   ├── ai_predict/
@@ -334,7 +336,8 @@ bigquery-ai/
 │   ├── ml_annotate_image/
 │   ├── ml_transcribe/
 │   └── ... (+ legacy/variant functions)
-└── workflows/               ◄ End-to-end composed workflows (15 workflows)
+└── workflows/               ◄ End-to-end composed workflows (16 workflows)
+    ├── enterprise_search_rerank/
     ├── data_enrichment/
     ├── document_rag/
     ├── content_analysis/

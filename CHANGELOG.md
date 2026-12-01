@@ -5,18 +5,45 @@ All notable changes to `bigquery-data-science` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.13.1] - 2026-11-17
+## [0.14.0] - 2026-12-01
+
+*December 2026 release-notes sweep across BigQuery AI, BigQuery ML, BigQuery MLOps, and all 4 Agent Skills — consolidating the unreleased `v0.13.1` optional-dependency security floors into a single `0`-CVE release.*
+
+### Added
+- **32nd BigQuery AI Function — Cross-Encoder Reranking (`AI.RANK`, GA `2026-11-17`):**
+  - Added and live-executed **`bigquery-ai/functions/ai_rank/`** (`ai_rank.ipynb` + `ai_rank.sql` + Lens 3 `airank.md` + Lens 4 `ai_rank.md`), covering Discovery Engine EUC prerequisites (`discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`, no `connection_id` or `CREATE MODEL`), 1-stage `AI.RANK`, 2-stage `VECTOR_SEARCH` → `AI.RANK`, reserved `rank`/`score` column-name collision & silent `NULL`/`''` exclusion gotchas, uncalibrated score guidance (`top_n` bounding), BigFrames parity, and cleanup.
+- **`AI.SEARCH` Inline Reranking (`rerank => TRUE`, GA) & Managed AI Indexes (`CREATE AI INDEX`, Preview):**
+  - Updated and live-executed **`bigquery-ai/functions/ai_search/`** (`ai_search.ipynb` + `ai_search.sql`) with GA `rerank => TRUE` + `options.reranker.num_candidates`, Preview `CREATE AI INDEX ... (AUTO COLUMNS)` (`INFORMATION_SCHEMA.AI_INDEXES` / `AI_INDEX_COLUMNS`), 2-arg `AI.SEARCH(TABLE t, 'query')` vs 3-arg `AI.SEARCH(TABLE t, 'col', 'query', rerank => TRUE)`, live mutual-exclusivity verification against `CREATE VECTOR INDEX` and autonomous generated embedding columns, and a 3-way indexing comparison.
+- **16th `bigquery-ai` Workflow — Zero-ETL Enterprise Knowledge Retrieval, Reranking & FinOps Governance (`enterprise_search_rerank`):**
+  - Built and live-executed **`bigquery-ai/workflows/enterprise_search_rerank/enterprise_search_rerank.ipynb`** (+ Lens 4 `enterprise_search_rerank.md`, `33 → 34` total workflows) on `bigquery-public-data.bbc_news.fulltext`: compares Preview `CREATE AI INDEX (AUTO COLUMNS)` vs in-BigQuery `embeddinggemma-2` (`8,192` ctx) vs GA `embeddinggemma-300m` (`$0`-Vertex), runs 2-arg `AI.SEARCH`, 3-arg `AI.SEARCH(rerank => TRUE)`, and 2-stage `VECTOR_SEARCH` → `AI.RANK`, showcases GA multi-label `AI.CLASSIFY(optimization_mode => 'MINIMIZE_COST')` with `cost_optimization_stats`, generates structured executive briefs via `AI.AGG(NOT NULL OPTIONS)` on `gemini-4-neon`, and audits every stage in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`.
+- **5th `bigquery-mlops` Lens 2 Guide — Enterprise Governance, Least-Privilege IAM & FinOps (`governance-iam-and-finops.md`):**
+  - Authored **`skills/bigquery-mlops/reference/governance-iam-and-finops.md`** (`20 → 21` Lens 2 guides) and mirrored concise templates into `bigquery-ai/setup/README.md` and `bigquery-ml/setup/README.md`, covering least-privilege connection-scoped IAM isolation (withholding `roles/aiplatform.user` from analysts, `etag`-safe REST `:setIamPolicy`, `x-goog-user-project` SA nuance, `>= 48h` EUC expiry, EUC-only `AI.RANK`/`AI.TRANSLATE` boundary, and live-probed `2026-12-01` proof that Authorized Views do **not** bypass `bigquery.connections.use`), Custom Org Policies on `bigquery.googleapis.com/Model` vs inline `AI.*`, Lakehouse Iceberg RLS/CLS & Dynamic Data Masking (GA `2026-11-18`), Cross-Cloud Connections (GA `2026-11-25`), `INFORMATION_SCHEMA.JOBS.gen_ai_stats` (`statement_type != 'SCRIPT'`, `thoughts_token_count`, `cost_optimization_stats`, `TabFM-1.1` `4x` ensemble), daily GenAI token quotas (`control-genai-costs`), `reservation_override_mode` / `disable_on_demand_billing` (GA `2026-11-23`), principal reservation routing & project caps (GA `2026-11-11`), Storage API `v1beta1` deprecation (`2027-08-31` shutdown), BigQuery Studio Git repos (GA `2026-11-18`), and `GCP-2026-084`.
+- **New Static `review-sql` Guardrails & FinOps/IAM Triage Routing (`src/bigquery_data_science/catalog.py`):**
+  - Expanded `GEMINI_4_THINKING_BUDGET` to cover `gemini-4-neon`; added `EMBEDDINGGEMMA_2_TASK_TYPE` (`WARNING`), `AI_RANK_PREREQ` (`INFO`), `AI_RANK_CONNECTION_ID` (`ERROR`), `AI_RANK_RESERVED_COLUMN` (`WARNING`), and `AI_INDEX_MUTUAL_EXCLUSIVITY` (`WARNING`); added `AI.RANK` offline lookup aliases/fallbacks and FinOps/IAM/Governance routing in `triage_task` → `bigquery-mlops` (`63` passing offline tests).
+
+### Changed
+- **In-BigQuery Embeddings (`embeddinggemma-2` Preview & `embeddinggemma-300m` GA) and 6 GA Promotions:**
+  - Updated and live-executed `ai_embed` (added `8,192`-token `embeddinggemma-2` with live `task_type` rejection proof; promoted `embeddinggemma-300m` → GA `2026-11-24`), `ai_similarity` (`embeddinggemma-300m` → GA; documented `embeddinggemma-2` unsupported in `AI.SIMILARITY`), and `ai_if` / `ai_classify` (promoted `optimization_mode` → GA `2026-11-17`, removed stale multi-label restriction, and added live `3,500`-row `AI.IF` and `3,600`-row multi-label `AI.CLASSIFY` `MINIMIZE_COST` showcases with `gen_ai_stats.function_stats[].cost_optimization_stats`).
+  - Promoted `ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`, and `ML.CORRELATION` from Preview → GA (`2026-11-24`) across `bigquery-ml/` and all 4 Agent Skills.
+- **`TabFM 1.1` Live Re-Benchmarking (`2026-11-23` Upgrade & Active `2026-11-17` Token Billing):**
+  - Updated and live-executed `ai_predict`, `ai_evaluate`, and `workflows/tabular_prediction` verifying TabFM 1.1 live: `128` feature columns (`129` rejected at analysis), `15,000 × 60` rows in `2.48s` (`80,000` sampled training rows ceiling), `0/64` run-to-run drift (bit-identical), `COUNT(*)` pruning (`0.54s`), and active token billing logged in `gen_ai_stats` under `endpoint = 'TabFM-1.1'` (`4x` ensemble multiplier).
+- **Model Currency (`gemini-4-neon` GA `2026-11-19`), `AI.AGG` `NOT NULL OPTIONS`, Single-Table `AI.DETECT_ANOMALIES` & Time-Series Guardrails:**
+  - Updated and live-executed `ai_generate` and `ai_count_tokens` (`gemini-4-neon` + `thoughts_token_count` telemetry), `ai_agg` (`NOT NULL OPTIONS(description=...)` + `gemini-4-neon` + `function_stats`), `ai_detect_anomalies` (single-table `target_last_n_points` & `target_start_timestamp` expression + full & rolling 7d `win_cnt = 7` `STDDEV_POP` flatline quarantine proving `[100.0, 100.0]` silent collapse), and `ai_forecast` (active `2026-12-01` TimesFM 3.0 token billing, `context_window` sizing cost lever, and `NULL`-masked multivariate holdout backtesting via `ML.METRICS`).
+- **Upgraded 3 Flagship Workflows & Synchronized 4-Lens Catalog (`110` Narratives, `140` Syntax Cards, `21` Lens 2 Guides):**
+  - Upgraded and live-executed `time_series_intelligence` (single-table `AI.DETECT_ANOMALIES` + `STDDEV_POP` quarantine, covariate `TimesFM 3.0` `ML.METRICS` backtest, `AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats`), `document_rag` (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3 → `AI.GENERATE`), and `catalog_search` (Step 8 `AI.SEARCH(..., rerank => TRUE)` & `VECTOR_SEARCH` → `AI.RANK`).
+  - Wired bidirectional `**Functions used:**` ↔ `**Featured in:**` links, updated `skills/pinned-models.json`, regenerated `docs/assets/readme_architecture.{svg,png}` and `docs/assets/social_card.png`, and synchronized all `110` Lens 4 narratives (`62` ML + `48` AI; `114` total `.ipynb`, `90` `.sql` scripts) and `140` Lens 3 syntax cards (`93` ML + `47` AI).
 
 ### Security
-- **Transitive Optional-Dependency Security Floor Bumps (`[notebooks]`, `[pipelines]`, `[workflows]`, `[all]`, and `uv.lock`):**
+- **Transitive Optional-Dependency Security Floor Bumps (`[notebooks]`, `[pipelines]`, `[workflows]`, `[all]`, and `uv.lock` — folded in from `v0.13.1`):**
   - Note: Core `bigquery-data-science` (`pip install bigquery-data-science` / `uvx bigquery-data-science`) continues to have **zero third-party runtime dependencies** (`dependencies = []`).
-  - Added explicit minimum security floor bounds in `[project.optional-dependencies].notebooks`, `[tool.uv].constraint-dependencies`, and `uv.lock` (plus `kfp>=2.18` in `[pipelines]`) so environments installing optional notebook/pipeline/workflow extras upgrade transitive dependencies past recent upstream advisories (`0` vulnerabilities under `pip-audit` across all 213 locked packages):
+  - Added explicit minimum security floor bounds in `[project.optional-dependencies].notebooks`, `[tool.uv].constraint-dependencies`, and `uv.lock` (plus `kfp>=2.18` in `[pipelines]`) so environments installing optional notebook/pipeline/workflow extras upgrade transitive dependencies past recent upstream advisories (`0` vulnerabilities under `pip-audit` across all locked packages):
     - `brotli>=1.2.1` (pulled in via `weasyprint[woff]` $\to$ `fonttools[woff]`, `PYSEC-2026-4322`)
     - `oauthlib>=4.0.1` (`CVE-2026-49272`)
     - `opentelemetry-api>=1.45.2` (`CVE-2026-126360`)
     - `pyasn1>=0.6.5` (`CVE-2026-119194`–`119197`)
     - `tornado>=6.6.1` (`CVE-2026-115927`, `CVE-2026-116577`, `CVE-2026-116578`, `CVE-2026-126347`)
     - `urllib3>=2.8.0` (`PYSEC-2026-4175`–`4177`, unlocked by `kfp>=2.18`)
+    - `virtualenv>=21.14.13` (dev dependency via `pre-commit`, `PYSEC-2026-4402`)
 
 ## [0.13.0] - 2026-11-14
 

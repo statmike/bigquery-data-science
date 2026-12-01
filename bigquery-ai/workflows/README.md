@@ -52,18 +52,19 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 
 | Workflow | Functions Used | What It Shows |
 |----------|---------------|---------------|
+| [Enterprise Search, Reranking & FinOps](enterprise_search_rerank/) | CREATE AI INDEX, AI.EMBED (`embeddinggemma-2`/`300m`), AI.SEARCH (`rerank => TRUE`), VECTOR_SEARCH, AI.RANK, AI.CLASSIFY (`MINIMIZE_COST`), AI.AGG (`gemini-4-neon`) | Zero-ETL enterprise knowledge retrieval over `bbc_news.fulltext`: compares `CREATE AI INDEX (AUTO COLUMNS)` vs in-BigQuery embeddings, Stage 2 cross-encoder reranking (`AI.SEARCH(rerank => TRUE)` vs `VECTOR_SEARCH` → `AI.RANK`), GA multi-label `AI.CLASSIFY(MINIMIZE_COST)`, typed `AI.AGG(NOT NULL OPTIONS)`, and a live `gen_ai_stats` FinOps audit |
 | [Semantic Search System](semantic_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH | The same search index built three ways — manual, simplified, and hybrid — so you can see what each layer of convenience costs you |
-| [Catalog Search](catalog_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH | Hybrid retrieval over a real product catalog: what rank fusion buys for an exact-token lookup and what it does not, plus a corpus large enough to actually populate a vector index |
+| [Catalog Search](catalog_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH, AI.RANK | Hybrid retrieval + Stage 2 cross-encoder reranking (`AI.SEARCH(..., rerank => TRUE)` and `VECTOR_SEARCH` → `AI.RANK`) over a real 7,275-row product catalog with a populated vector index |
 | [RAG Pipeline](rag_pipeline/) | AI.GENERATE_TABLE, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | Generate a knowledge base, embed it, retrieve against it, and answer questions with the retrieved context |
-| [Document RAG](document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | The same pipeline over real single- and multi-page PDFs — layout-aware chunking with page citations, parse-once `chunk_size` tuning (`raw-docai`), unified embeddings, and grounded answers |
+| [Document RAG](document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.RANK, AI.GENERATE | The same pipeline over real single- and multi-page PDFs — layout-aware chunking with page citations, parse-once `chunk_size` tuning (`raw-docai`), Stage 2 `AI.RANK` cross-encoder reranking, and grounded answers |
 | [Image Deduplication](image_deduplication/) | AI.EMBED, VECTOR_SEARCH | Grouping near-duplicate images by embedding similarity to keep train/test splits honest |
 
 ### Prediction and diagnosis
 
 | Workflow | Functions Used | What It Shows |
 |----------|---------------|---------------|
-| [Time Series Intelligence](time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS | Forecast, flag anomalies, score the forecast, and explain a shift by segment |
-| [Zero-Shot Tabular Prediction](tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM — no training step — then scored, explained, and written up |
+| [Time Series Intelligence](time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested with `ML.METRICS`), flag anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain shifts by segment, and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
+| [Zero-Shot Tabular Prediction](tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, bit-identical, `80k` rows / `128` features) — no training step — scored, explained, and written up |
 | [Metric Diagnostics](metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.GENERATE | Why a metric moved between two periods, where it projects next, and a plain-language narration of both |
 
 ### Classification, scoring, and summarization

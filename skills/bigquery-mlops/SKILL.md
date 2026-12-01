@@ -2,7 +2,7 @@
 name: bigquery-mlops
 description: "Use when operationalizing, deploying, registering, exporting, importing, serving, monitoring, governing, or scheduling BigQuery ML (ML.*), BigQuery AI (AI.*), or external models logging to BigQuery — across 9 production orchestrators (Scheduled Queries, Dataform, BigQuery Pipelines, Cloud Workflows, dbt, Vertex AI KFP, Managed Airflow), Vertex AI Model Registry, EXPORT/IMPORT MODEL (XGBoost, ONNX, TensorFlow), REMOTE endpoints, drift/skew monitoring (ML.VALIDATE_DATA_DRIFT, ML.METRICS), point-in-time feature stores (ML.ENTITY_FEATURES_AT_TIME), and enterprise IAM isolation, FinOps gen_ai_stats telemetry, GenAI daily token quotas, Custom Org Policies, and reservation billing guardrails."
 metadata:
-  version: "0.13.1"
+  version: "0.14.0"
 ---
 
 # BigQuery MLOps & Production Operations (`bigquery-mlops`)
