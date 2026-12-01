@@ -4,9 +4,10 @@
   "source_project": null,
   "narrative_sources": {},
   "generated_date": "2026-12-01",
-  "source_commit": "1c69a70",
+  "source_commit": "e4eabc2",
   "reference_files": [
     "feature-store-and-temporal-joins.md",
+    "governance-iam-and-finops.md",
     "model-registry-export-and-serving.md",
     "monitoring-drift-and-evaluation.md",
     "orchestration-and-pipelines.md"

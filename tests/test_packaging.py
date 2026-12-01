@@ -190,11 +190,13 @@ def test_all_109_notebooks_have_unified_kernelspec_and_clean_links() -> None:
     notebooks = sorted((REPO_ROOT / "bigquery-ml").rglob("*.ipynb")) + sorted(
         (REPO_ROOT / "bigquery-ai").rglob("*.ipynb")
     )
-    assert len(notebooks) == 112
+    assert len(notebooks) == 114
     leak_proj_num_re = re.compile(r"projects/[1-9]\d{10,12}/")
     v0110_executed = (
         "bigquery-ai/functions/ai_chunk_document/ai_chunk_document.ipynb",
         "bigquery-ai/functions/ai_translate/ai_translate.ipynb",
+        "bigquery-ai/functions/ai_rank/ai_rank.ipynb",
+        "bigquery-ai/workflows/enterprise_search_rerank/enterprise_search_rerank.ipynb",
         "bigquery-ai/workflows/document_rag/document_rag.ipynb",
         "bigquery-ai/workflows/content_analysis/content_analysis.ipynb",
         "bigquery-ai/workflows/content_moderation/content_moderation.ipynb",

@@ -108,6 +108,6 @@ Full extracted notebook walkthroughs live in this skill's `narrative/` folder:
 - [`narrative/composer_airflow.md`](../narrative/composer_airflow.md) (source: `pipelines/composer_airflow/`)
 - [`narrative/airflow_with_kfp.md`](../narrative/airflow_with_kfp.md) (source: `pipelines/airflow_with_kfp/`)
 
-Full pipeline comparison table: see the README in the source repo (`bigquery-ml/README.md`).
+Full pipeline comparison table: see the README in the source repo (`bigquery-ml/README.md`). For enterprise connection IAM isolation, Custom Org Policies (`bigquery.googleapis.com/Model`), `gen_ai_stats` FinOps auditing, and `disable_on_demand_billing` / reservation guardrails, see [`../../bigquery-mlops/reference/governance-iam-and-finops.md`](../../bigquery-mlops/reference/governance-iam-and-finops.md).
 
 **Lens 3 per-statement syntax cards (`syntax/`):** [`syntax/INDEX.md`](../syntax/INDEX.md) — [`syntax/mltrial_info.md`](../syntax/mltrial_info.md), [`syntax/mlexplain_predict.md`](../syntax/mlexplain_predict.md), [`syntax/mlglobal_explain.md`](../syntax/mlglobal_explain.md), [`syntax/mlfeature_importance.md`](../syntax/mlfeature_importance.md), [`syntax/mlvalidate_data_drift.md`](../syntax/mlvalidate_data_drift.md)

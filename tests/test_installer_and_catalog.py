@@ -67,10 +67,10 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     assert by_name["bigquery-data-science"]["reference_count"] == 2
     assert by_name["bigquery-ml"]["syntax_count"] == 93
     assert by_name["bigquery-ml"]["narrative_count"] == 62
-    assert by_name["bigquery-ai"]["syntax_count"] == 46
-    assert by_name["bigquery-ai"]["narrative_count"] == 46
+    assert by_name["bigquery-ai"]["syntax_count"] == 47
+    assert by_name["bigquery-ai"]["narrative_count"] == 48
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
-    assert by_name["bigquery-mlops"]["reference_count"] == 4
+    assert by_name["bigquery-mlops"]["reference_count"] == 5
     assert by_name["bigquery-mlops"]["syntax_count"] == 0
     assert by_name["bigquery-mlops"]["narrative_count"] == 0
     assert available_skills() == [
@@ -1314,3 +1314,146 @@ def test_live_skills_v0110_chunk_translate_and_newly_ga_functions() -> None:
     agg_rev = review_sql(agg_sql)
     assert agg_rev.ok is True
     assert "AI.AGG" in agg_rev.detected_symbols
+
+
+def test_v0140_ai_rank_embeddinggemma2_neon_ai_index_and_finops_triage() -> None:
+    # 1. Lookup AI.RANK & aliases + enterprise_search_rerank walkthrough + governance MCP resource
+    for sym in ("AI.RANK", "ai_rank", "rerank", "semantic_ranker"):
+        res = lookup_symbol(sym)
+        assert res.found is True
+        assert res.skill == "bigquery-ai"
+        assert res.syntax_card_path == "bigquery-ai/syntax/airank.md"
+        assert res.prerequisites
+        assert str(res.prerequisites[0].get("Status", "")).startswith("GA")
+
+    esr_wt = get_walkthrough("enterprise_search")
+    assert esr_wt["found"] is True
+    assert esr_wt["path"] == "bigquery-ai/narrative/enterprise_search_rerank.md"
+
+    gov_resp = handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 910,
+            "method": "resources/read",
+            "params": {"uri": "bqds://reference/bigquery-mlops/governance-iam-and-finops"},
+        }
+    )
+    assert gov_resp is not None
+    gov_text = gov_resp["result"]["contents"][0]["text"]  # type: ignore[index]
+    assert "gen_ai_stats" in gov_text
+    assert "bigquery.connections.use" in gov_text
+
+    # 2. FinOps / IAM / Governance triage routing -> bigquery-mlops
+    for query_text in (
+        "audit gen_ai_stats thoughts_token_count and daily GenAI token quotas",
+        "least-privilege IAM isolation and Authorized View boundary for connections",
+        "enforce disable_on_demand_billing and Custom Org Policies for BQML",
+    ):
+        tri = triage_task(query_text)
+        assert tri.recommended_skill == "bigquery-mlops"
+        assert "bigquery-mlops" in tri.recommended_skills
+        assert "governance-iam-and-finops.md" in tri.format_text()
+
+    rank_tri = triage_task("rerank search candidates with AI.RANK and CREATE AI INDEX")
+    assert rank_tri.recommended_skill == "bigquery-ai"
+    assert "AI.RANK" in rank_tri.format_text()
+
+    # 3. gemini-4-neon thinking_budget / XHIGH caught by GEMINI_4_THINKING_BUDGET
+    neon_bad = review_sql(
+        "SELECT AI.GENERATE('hi', endpoint => 'gemini-4-neon', "
+        'model_params => JSON \'{"generation_config": '
+        '{"thinking_config": {"thinking_budget": 512}}}\')'
+    )
+    assert neon_bad.ok is True
+    assert any(f.rule == "GEMINI_4_THINKING_BUDGET" for f in neon_bad.findings)
+
+    neon_xhigh = review_sql(
+        "SELECT AI.GENERATE('hi', endpoint => 'gemini-4-neon', "
+        'model_params => JSON \'{"generation_config": '
+        '{"thinking_config": {"thinking_level": "XHIGH"}}}\')'
+    )
+    assert any(f.rule == "GEMINI_4_THINKING_BUDGET" for f in neon_xhigh.findings)
+
+    neon_clean = review_sql(
+        "SELECT AI.GENERATE('hi', endpoint => 'gemini-4-neon', "
+        'model_params => JSON \'{"generation_config": '
+        '{"thinking_config": {"thinking_level": "HIGH"}}}\')'
+    )
+    assert neon_clean.ok is True
+    assert neon_clean.findings == []
+
+    # 4. EMBEDDINGGEMMA_2_TASK_TYPE warning (and clean without task_type)
+    gemma2_bad = review_sql(
+        "SELECT AI.EMBED(body, model => 'embeddinggemma-2', "
+        "task_type => 'RETRIEVAL_DOCUMENT') FROM docs"
+    )
+    assert gemma2_bad.ok is True
+    assert any(
+        f.rule == "EMBEDDINGGEMMA_2_TASK_TYPE" and f.severity == "WARNING"
+        for f in gemma2_bad.findings
+    )
+    gemma2_clean = review_sql("SELECT AI.EMBED(body, model => 'embeddinggemma-2') FROM docs")
+    assert gemma2_clean.ok is True
+    assert gemma2_clean.findings == []
+
+    # 5. AI.RANK rules: INFO prereq, ERROR on connection_id, WARNING on AS rank/score
+    rank_clean = review_sql(
+        "SELECT rank, score, title FROM AI.RANK("
+        "(SELECT ROW_NUMBER() OVER (ORDER BY d) AS vector_rank, title, body FROM t), "
+        "'body', 'inflation outlook', top_n => 5)"
+    )
+    assert rank_clean.ok is True
+    assert [f.rule for f in rank_clean.findings] == ["AI_RANK_PREREQ"]
+    assert rank_clean.findings[0].severity == "INFO"
+
+    rank_conn_err = review_sql(
+        "SELECT * FROM AI.RANK(TABLE t, 'body', 'query', connection_id => 'p.us.c')"
+    )
+    assert rank_conn_err.ok is False
+    assert any(
+        f.rule == "AI_RANK_CONNECTION_ID" and f.severity == "ERROR" for f in rank_conn_err.findings
+    )
+
+    rank_reserved = review_sql(
+        "SELECT * FROM AI.RANK("
+        "(SELECT ROW_NUMBER() OVER (ORDER BY d) AS rank, body FROM t), "
+        "'body', 'query', top_n => 5)"
+    )
+    assert rank_reserved.ok is True
+    assert any(
+        f.rule == "AI_RANK_RESERVED_COLUMN" and f.severity == "WARNING"
+        for f in rank_reserved.findings
+    )
+
+    search_rerank = review_sql(
+        "SELECT base.title, rerank_score FROM AI.SEARCH(TABLE d.t, 'body', 'q', rerank => TRUE)"
+    )
+    assert search_rerank.ok is True
+    assert any(f.rule == "AI_RANK_PREREQ" for f in search_rerank.findings)
+
+    # 6. AI_INDEX_MUTUAL_EXCLUSIVITY (same table conflicts vs distinct tables clean)
+    conflict_vec = review_sql(
+        "CREATE AI INDEX idx_ai ON `p.d.articles` (AUTO COLUMNS);\n"
+        "CREATE VECTOR INDEX idx_vec ON `p.d.articles`(emb) OPTIONS(index_type='IVF');"
+    )
+    assert conflict_vec.ok is True
+    assert any(
+        f.rule == "AI_INDEX_MUTUAL_EXCLUSIVITY" and f.severity == "WARNING"
+        for f in conflict_vec.findings
+    )
+
+    conflict_auto = review_sql(
+        "CREATE OR REPLACE TABLE `p.d.kb` ("
+        "body STRING, emb STRUCT<result ARRAY<FLOAT64>, status STRING> "
+        "GENERATED ALWAYS AS (AI.EMBED(body, model => 'embeddinggemma-300m')) STORED);\n"
+        "CREATE AI INDEX idx_ai ON `p.d.kb` (AUTO COLUMNS);"
+    )
+    assert any(f.rule == "AI_INDEX_MUTUAL_EXCLUSIVITY" for f in conflict_auto.findings)
+
+    distinct_tables = review_sql(
+        "CREATE OR REPLACE TABLE `p.d.kb_auto` ("
+        "body STRING, emb STRUCT<result ARRAY<FLOAT64>, status STRING> "
+        "GENERATED ALWAYS AS (AI.EMBED(body, model => 'embeddinggemma-300m')) STORED);\n"
+        "CREATE AI INDEX idx_ai ON `p.d.kb_ai_index` (AUTO COLUMNS);"
+    )
+    assert not any(f.rule == "AI_INDEX_MUTUAL_EXCLUSIVITY" for f in distinct_tables.findings)

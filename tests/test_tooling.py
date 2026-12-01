@@ -210,7 +210,7 @@ def test_convert_notebook_and_narrative_drift_detection(tmp_path: Path) -> None:
         sync_all_narratives(staged_skills, REPO_ROOT)
         results = check_all_narratives(staged_skills, REPO_ROOT)
     assert results["bigquery-ml"].checked == 62
-    assert results["bigquery-ai"].checked == 46
+    assert results["bigquery-ai"].checked == 48
     assert results["bigquery-ml"].ok
     assert results["bigquery-ai"].ok
     assert not (SKILLS_ROOT / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -1041,7 +1041,7 @@ def test_count_syntax_cards_dynamic_helper(tmp_path: Path) -> None:
     (ai_syn / "INDEX.md").write_text("# Index\n", encoding="utf-8")
     (ai_syn / "notes.txt").write_text("ignored\n", encoding="utf-8")
     assert _count_syntax_cards(tmp_path) == 3
-    assert _count_syntax_cards(SKILLS_ROOT) == 139
+    assert _count_syntax_cards(SKILLS_ROOT) == 140
 
 
 def test_check_markdown_file_single_file_and_relative_label(tmp_path: Path) -> None:

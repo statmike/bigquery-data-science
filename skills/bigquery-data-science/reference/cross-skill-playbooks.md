@@ -1,6 +1,6 @@
-# Multi-Skill Composition Playbooks & Unified 33-Workflow Index
+# Multi-Skill Composition Playbooks & Unified 34-Workflow Index
 
-Contents: [1. When to combine multiple skills](#1-when-to-combine-multiple-skills) · [2. Six multi-skill composition playbooks (`bigquery-ai` + `bigquery-ml` + `bigquery-mlops`)](#2-six-multi-skill-composition-playbooks-bigquery-ai--bigquery-ml--bigquery-mlops) · [3. Unified 7-stage problem-first index of all 33 workflows & 9 pipelines](#3-unified-7-stage-problem-first-index-of-all-33-workflows--9-pipelines)
+Contents: [1. When to combine multiple skills](#1-when-to-combine-multiple-skills) · [2. Six multi-skill composition playbooks (`bigquery-ai` + `bigquery-ml` + `bigquery-mlops`)](#2-six-multi-skill-composition-playbooks-bigquery-ai--bigquery-ml--bigquery-mlops) · [3. Unified 7-stage problem-first index of all 34 workflows & 9 pipelines](#3-unified-7-stage-problem-first-index-of-all-34-workflows--9-pipelines)
 
 Real-world data science problems on BigQuery rarely stop at a single SQL namespace. A production system often extracts features from unstructured text or PDFs with **[`bigquery-ai`](../../bigquery-ai/SKILL.md)**, joins them point-in-time and trains an interpretable or high-throughput model with **[`bigquery-ml`](../../bigquery-ml/SKILL.md)**, and schedules drift detection, evaluation, and retraining with **[`bigquery-mlops`](../../bigquery-mlops/SKILL.md)**.
 
@@ -72,12 +72,13 @@ flowchart TD
   2. **Structured Synthesis Stage (`bigquery-ai`)**: Pass the top attributed segments, anomalies, or forecast deltas into `AI.AGG(..., output_schema => 'headline STRING, key_risks ARRAY<STRING>, recommended_actions ARRAY<STRING>')` or `AI.GENERATE` to synthesize a grounded narrative without allowing the LLM to invent arithmetic.
 - **Worked Ground-Truth References**: [`metric_diagnostics.md`](../../bigquery-ai/narrative/metric_diagnostics.md) (`bigquery-ai/workflows/metric_diagnostics/`) and [`time_series_intelligence.md`](../../bigquery-ai/narrative/time_series_intelligence.md) (`bigquery-ai/workflows/time_series_intelligence/`).
 
-### Playbook 4 — Hybrid Retrieval (`VECTOR_SEARCH` / `AI.SEARCH`) + Learned Re-Ranking
-- **Skills**: [`bigquery-ai`](../../bigquery-ai/SKILL.md) + [`bigquery-ml`](../../bigquery-ml/SKILL.md)
-- **When to use**: Semantic search misses exact SKU/error-code matches, and pure RRF hybrid search needs business-metric re-ranking (conversion propensity, click-through rate, or collaborative filtering affinity).
+### Playbook 4 — Hybrid Retrieval (`VECTOR_SEARCH` / `AI.SEARCH` / `CREATE AI INDEX`) + Cross-Encoder or Learned Re-Ranking
+- **Skills**: [`bigquery-ai`](../../bigquery-ai/SKILL.md) + [`bigquery-ml`](../../bigquery-ml/SKILL.md) + [`bigquery-mlops`](../../bigquery-mlops/SKILL.md)
+- **When to use**: Semantic search misses exact SKU/error-code matches, and Stage 1 recall needs either zero-training cross-encoder precision reranking or business-metric re-ranking (conversion propensity, CTR, or collaborative filtering affinity) with audited token spend.
 - **Architecture**:
-  1. **Candidate Generation (`bigquery-ai`)**: Retrieve the top `K` candidates per query using `VECTOR_SEARCH(..., options => '{"lexical_search_columns": [...]}')` or `AI.SEARCH(..., mode => 'HYBRID')`, sizing `top_k >= R/10` for target semantic rank `R` ([`catalog_search.md`](../../bigquery-ai/narrative/catalog_search.md)).
-  2. **Learned or Rubric Re-Ranking (`bigquery-ml` / `bigquery-ai`)**: Score the candidate pool using a trained `BOOSTED_TREE_CLASSIFIER` propensity model, `MATRIX_FACTORIZATION` (`ML.RECOMMEND` affinity score in [`recommendation.md`](../../bigquery-ml/narrative/recommendation.md)), or `AI.SCORE` rubric re-ranker.
+  1. **Candidate Generation (`bigquery-ai`)**: Retrieve the top `K` candidates per query using `VECTOR_SEARCH(..., options => '{"lexical_search_columns": [...]}')`, `AI.SEARCH(..., mode => 'HYBRID')`, or `CREATE AI INDEX (AUTO COLUMNS)` + `AI.SEARCH`, sizing `top_k >= R/10` for target semantic rank `R` ([`catalog_search.md`](../../bigquery-ai/narrative/catalog_search.md)).
+  2. **Stage 2 Reranking (`bigquery-ai` or `bigquery-ml`)**: Rerank candidates with GA cross-encoder **`AI.RANK`** / **`AI.SEARCH(..., rerank => TRUE)`** ([`enterprise_search_rerank.md`](../../bigquery-ai/narrative/enterprise_search_rerank.md)), a trained `BOOSTED_TREE_CLASSIFIER` propensity model, `MATRIX_FACTORIZATION` (`ML.RECOMMEND` in [`recommendation.md`](../../bigquery-ml/narrative/recommendation.md)), or `AI.SCORE`.
+  3. **FinOps & IAM Checkpoint (`bigquery-mlops`)**: Note `AI.RANK` / `rerank => TRUE` run under EUC (`roles/discoveryengine.viewer`) while generation/embeddings can be isolated behind connection-scoped IAM and audited in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` ([`governance-iam-and-finops.md`](../../bigquery-mlops/reference/governance-iam-and-finops.md)).
 
 ### Playbook 5 — External Vertex AI / Custom Model Monitored & Evaluated in BigQuery
 - **Skills**: [`bigquery-mlops`](../../bigquery-mlops/SKILL.md) + [`bigquery-ai`](../../bigquery-ai/SKILL.md)
@@ -87,13 +88,13 @@ flowchart TD
   2. **Delayed Ground-Truth Evaluation (`bigquery-mlops`)**: Join logged predictions with actual outcomes into a materialized table (casting binary labels/predictions to `BOOL`) and compute `ML.METRICS`.
   3. **Automated Incident Triage (`bigquery-ai` + `bigquery-mlops`)**: Summarize drifted features and segment accuracy drops with `AI.AGG` and trigger a conditional retraining pipeline in `cloud_workflows`, `vertex_kfp`, or `composer_airflow` ([`orchestration-and-pipelines.md`](../../bigquery-mlops/reference/orchestration-and-pipelines.md)).
 
-### Playbook 6 — End-to-End Production Operationalization
+### Playbook 6 — End-to-End Production Operationalization & Enterprise Governance
 - **Skills**: [`bigquery-ml`](../../bigquery-ml/SKILL.md) / [`bigquery-ai`](../../bigquery-ai/SKILL.md) + [`bigquery-mlops`](../../bigquery-mlops/SKILL.md)
-- **Architecture**: Take any worked workflow from the table below, add a pre-retrain `ML.VALIDATE_DATA_DRIFT` gate and a post-retrain `ML.EVALUATE` / `ML.METRICS` gate (with `useQueryCache = false` / `'false'`), and deploy it into one of the 9 production orchestrators in [`orchestration-and-pipelines.md`](../../bigquery-mlops/reference/orchestration-and-pipelines.md).
+- **Architecture**: Take any worked workflow from the table below, add a pre-retrain `ML.VALIDATE_DATA_DRIFT` gate and a post-retrain `ML.EVALUATE` / `ML.METRICS` gate (with `useQueryCache = false` / `'false'`), deploy into one of the 9 production orchestrators in [`orchestration-and-pipelines.md`](../../bigquery-mlops/reference/orchestration-and-pipelines.md), and enforce connection-scoped IAM isolation, daily GenAI token quotas, `gen_ai_stats` chargeback audits, and `disable_on_demand_billing` / reservation guardrails via [`governance-iam-and-finops.md`](../../bigquery-mlops/reference/governance-iam-and-finops.md).
 
 ---
 
-## 3. Unified 7-stage problem-first index of all 33 workflows & 9 pipelines
+## 3. Unified 7-stage problem-first index of all 34 workflows & 9 pipelines
 
 Use this master index to find every end-to-end workflow and orchestration pipeline across **both** `bigquery-ml/` and `bigquery-ai/` by the data science stage you are solving:
 
@@ -120,7 +121,8 @@ Use this master index to find every end-to-end workflow and orchestration pipeli
 | **4. Foundation AI, Search & Multimodal** | Zero-shot forecasting, anomaly detection, evaluation & segment drivers | `bigquery-ai` | `AI.FORECAST`, `AI.DETECT_ANOMALIES`, `AI.EVALUATE`, `AI.KEY_DRIVERS` | [`time_series_intelligence.md`](../../bigquery-ai/narrative/time_series_intelligence.md) | `bigquery-ai/workflows/time_series_intelligence/` |
 | **4. Foundation AI, Search & Multimodal** | Embeddings as features for hierarchical product classification | `bigquery-ml` + `bigquery-ai` | `AI.EMBED`, `BOOSTED_TREE_CLASSIFIER`, `VECTOR_SEARCH` | [`embeddings_classification.md`](../../bigquery-ml/narrative/embeddings_classification.md) | `bigquery-ml/workflows/embeddings_classification/` |
 | **4. Foundation AI, Search & Multimodal** | Semantic search three ways: manual, autonomous `AI.SEARCH`, and hybrid | `bigquery-ai` | `AI.EMBED`, `VECTOR_SEARCH`, `AI.SEARCH` | [`semantic_search.md`](../../bigquery-ai/narrative/semantic_search.md) | `bigquery-ai/workflows/semantic_search/` |
-| **4. Foundation AI, Search & Multimodal** | Hybrid RRF catalog search & exact-token SKU reach math | `bigquery-ai` | `AI.EMBED`, `VECTOR_SEARCH` (`lexical_search_columns`), `AI.SEARCH` | [`catalog_search.md`](../../bigquery-ai/narrative/catalog_search.md) | `bigquery-ai/workflows/catalog_search/` |
+| **4. Foundation AI, Search & Multimodal** | Zero-ETL enterprise search, cross-encoder reranking, GA multi-label `MINIMIZE_COST` & `gen_ai_stats` FinOps audit | `bigquery-ai` + `bigquery-mlops` | `CREATE AI INDEX`, `AI.EMBED` (`embeddinggemma-2`/`300m`), `AI.SEARCH` (`rerank => TRUE`), `VECTOR_SEARCH`, `AI.RANK`, `AI.CLASSIFY`, `AI.AGG` | [`enterprise_search_rerank.md`](../../bigquery-ai/narrative/enterprise_search_rerank.md) | `bigquery-ai/workflows/enterprise_search_rerank/` |
+| **4. Foundation AI, Search & Multimodal** | Hybrid RRF catalog search, exact-token SKU reach math & Stage 2 reranking | `bigquery-ai` | `AI.EMBED`, `VECTOR_SEARCH` (`lexical_search_columns`), `AI.SEARCH` (`rerank => TRUE`), `AI.RANK` | [`catalog_search.md`](../../bigquery-ai/narrative/catalog_search.md) | `bigquery-ai/workflows/catalog_search/` |
 | **4. Foundation AI, Search & Multimodal** | End-to-end Retrieval-Augmented Generation (RAG) over text | `bigquery-ai` | `AI.GENERATE_TABLE`, `AI.EMBED`, `VECTOR_SEARCH`, `AI.GENERATE` | [`rag_pipeline.md`](../../bigquery-ai/narrative/rag_pipeline.md) | `bigquery-ai/workflows/rag_pipeline/` |
 | **4. Foundation AI, Search & Multimodal** | Document classification, schema extraction, quality scoring & synthesis | `bigquery-ai` | `AI.CLASSIFY`, `AI.GENERATE`, `AI.SCORE`, `AI.AGG` | [`document_intelligence.md`](../../bigquery-ai/narrative/document_intelligence.md) | `bigquery-ai/workflows/document_intelligence/` |
 | **4. Foundation AI, Search & Multimodal** | Multi-stage multimodal insurance claims adjustment (quality gate, hierarchical classification, human review routing, branch schema grading & `AI.AGG` dispatch) | `bigquery-ai` | `AI.IF`, `AI.SCORE`, `AI.CLASSIFY`, `AI.GENERATE`, `AI.AGG` (`ObjectRef`) | [`claims_adjustment.md`](../../bigquery-ai/narrative/claims_adjustment.md) | `bigquery-ai/workflows/claims_adjustment/` |

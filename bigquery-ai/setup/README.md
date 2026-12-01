@@ -156,12 +156,12 @@ Not all AI functions require the same setup. Here's a quick reference:
 | `AI.TRANSLATE` | No (EUC only) | No | No (`model => 'nmt'` \| `'translation-llm'`) | Needs `translate.googleapis.com` + `roles/cloudtranslate.user` on caller |
 | `AI.CHUNK_DOCUMENT` | Optional | No | No | Needs `documentai.googleapis.com`; auto-provisions `bq-created-layout-parser` |
 | `AI.PARSE_DOCUMENT` | Optional | No | No | Needs `documentai.googleapis.com`; auto-provisions `bq-created-layout-parser` |
-| `AI.EMBED` | Text: Optional, Multimodal: Required | No | Required (unless `model => 'embeddinggemma-300m'`) | Must include model version |
-| `AI.SIMILARITY` | Text: Optional, Multimodal: Required | No | Required (unless `model => 'embeddinggemma-300m'`) | |
-| `AI.FORECAST` | No | No | No | Uses built-in TimesFM |
-| `AI.DETECT_ANOMALIES` | No | No | No | Uses built-in TimesFM |
-| `AI.PREDICT` | No | No | No | Uses built-in TabFM (zero-shot regression & classification) |
-| `AI.EVALUATE` | No | No | No | Uses built-in TimesFM or TabFM |
+| `AI.EMBED` | Text: Optional, Multimodal: Required | No | Required (unless `model => 'embeddinggemma-300m'` GA or `'embeddinggemma-2'` Preview) | Must include model version (`embeddinggemma-2` rejects `task_type`) |
+| `AI.SIMILARITY` | Text: Optional, Multimodal: Required | No | Required (unless `model => 'embeddinggemma-300m'` GA) | `embeddinggemma-2` is not supported in `AI.SIMILARITY` |
+| `AI.FORECAST` | No | No | No | Uses built-in TimesFM (`2.5` GA, `3.0` Preview — token billing active `2026-12-01`) |
+| `AI.DETECT_ANOMALIES` | No | No | No | Uses built-in TimesFM (two-table or single-table `target_last_n_points`) |
+| `AI.PREDICT` | No | No | No | Uses built-in TabFM 1.1 (`80k` rows, `128` features; token billing active `2026-11-17`) |
+| `AI.EVALUATE` | No | No | No | Uses built-in TimesFM or TabFM 1.1 |
 | `AI.KEY_DRIVERS` | No | No | No | Model-free contribution analysis |
 | `AI.GENERATE_TEXT` | Yes (via model) | **Yes** | Set at CREATE MODEL | Gemini, Claude, Llama, Mistral, Open |
 | `AI.GENERATE_TABLE` | Yes (via model) | **Yes** | Set at CREATE MODEL | Gemini only |
@@ -169,7 +169,8 @@ Not all AI functions require the same setup. Here's a quick reference:
 | `ML.GENERATE_TEXT` | Yes (via model) | **Yes** | Set at CREATE MODEL | Legacy — use AI.GENERATE_TEXT |
 | `ML.GENERATE_EMBEDDING` | Yes (via model) | **Yes** | Set at CREATE MODEL | Legacy — use AI.GENERATE_EMBEDDING |
 | `VECTOR_SEARCH` | No | No | No | Operates on pre-computed embeddings |
-| `AI.SEARCH` | Configured on table | No | Configured on table | Requires autonomous embedding generation |
+| `AI.SEARCH` | Configured on table (none for `CREATE AI INDEX`) | No | Configured on table | Autonomous embeddings or Preview `CREATE AI INDEX`; `rerank => TRUE` (GA) uses EUC `roles/discoveryengine.viewer` |
+| `AI.RANK` | No (EUC only) | No | No (`semantic-ranker-default@latest`) | Cross-encoder reranker (GA); needs `discoveryengine.googleapis.com` + `roles/discoveryengine.viewer` |
 | `ML.PROCESS_DOCUMENT` | Yes (via model + object table) | **Yes** | N/A | Also needs object table + Document AI processor |
 | `ML.TRANSLATE` | Yes (via model) | **Yes** | N/A | `REMOTE_SERVICE_TYPE = 'CLOUD_AI_TRANSLATE_V3'`; input column must be named `text_content` |
 | `ML.UNDERSTAND_TEXT` | Yes (via model) | **Yes** | N/A | `REMOTE_SERVICE_TYPE = 'CLOUD_AI_NATURAL_LANGUAGE_V1'`; input column must be named `text_content` |
@@ -386,6 +387,31 @@ When API call volume exceeds quota, some rows may return `RESOURCE_EXHAUSTED` er
 - [BigQuery multi-statement SQL scripts](https://docs.cloud.google.com/bigquery/docs/multi-statement-queries)
 - [Dataform workflow pipelines](https://docs.cloud.google.com/dataform/docs/quickstart-create-workflow)
 
+### Enterprise FinOps: Daily GenAI Token Quotas, `gen_ai_stats` Audits & Reservation Guardrails
+
+- **Daily GenAI token quotas:** Enforce project-wide and per-user daily caps in Cloud Quotas (`bigquery.googleapis.com`): `GenAiInputTokensPerDay`, `GenAiInputTokensPerUserPerDay`, `GenAiOutputTokensPerDay`, and `GenAiOutputTokensPerUserPerDay` (note: output quotas include Gemini 4 `thoughts_token_count`; these quotas exclude `AI.EMBED`).
+- **Per-job token & cost-optimization audit (`INFORMATION_SCHEMA.JOBS.gen_ai_stats`):** Always filter `WHERE statement_type != 'SCRIPT'` so multi-statement parent jobs do not double-count child statements:
+
+```sql
+SELECT
+  DATE(creation_time) AS run_date,
+  user_email,
+  REGEXP_EXTRACT(es.endpoint, r'[^/]+$') AS model_endpoint,
+  COUNT(DISTINCT job_id) AS jobs,
+  SUM((SELECT COALESCE(SUM(d.token_count), 0) FROM UNNEST(es.prompt_tokens_details) AS d)) AS input_tokens,
+  SUM((SELECT COALESCE(SUM(d.token_count), 0) FROM UNNEST(es.candidates_tokens_details) AS d)) AS output_tokens,
+  SUM(COALESCE(es.thoughts_token_count, 0)) AS thoughts_tokens
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)
+  AND statement_type != 'SCRIPT'
+  AND state = 'DONE'
+GROUP BY 1, 2, 3
+ORDER BY run_date DESC, thoughts_tokens DESC, input_tokens DESC;
+```
+
+- **Reservation-only billing guardrails (GA `2026-11-23`):** Set `region-us.reservation_override_mode = 'DISALLOWED'` and `region-us.disable_on_demand_billing = TRUE` via `ALTER PROJECT SET OPTIONS` to prevent ad-hoc AI/ML queries from spilling onto on-demand billing. See the full [Enterprise Governance, Least-Privilege IAM & FinOps Guide](https://github.com/statmike/bigquery-data-science/blob/main/skills/bigquery-mlops/reference/governance-iam-and-finops.md).
+
 ---
 
 ## Permissions (IAM)
@@ -396,9 +422,10 @@ The user running the query needs:
 - `roles/bigquery.user` or `roles/bigquery.jobUser` — to run queries
 - Access to Vertex AI is implicit through the user's own credentials for Gemini and Vertex AI embedding calls
 - **`AI.TRANSLATE` (EUC only):** Enable `translate.googleapis.com` and grant `roles/cloudtranslate.user` on the caller identity (`connection_id` is not accepted)
+- **`AI.RANK` & `AI.SEARCH(..., rerank => TRUE)` (EUC only):** Enable `discoveryengine.googleapis.com` and grant `roles/discoveryengine.viewer` on the caller identity (`connection_id` is not accepted on `AI.RANK`)
 - **`AI.CHUNK_DOCUMENT` & `AI.PARSE_DOCUMENT` (EUC default):** Enable `documentai.googleapis.com`, grant `roles/storage.objectViewer` on the bucket, and grant `roles/documentai.editor` on the **first** invocation in a region so BigQuery can auto-provision `bq-created-layout-parser` (`roles/documentai.viewer` suffices on subsequent runs once `bq-created-layout-parser` exists)
 
-### For connection-based flows
+### For connection-based flows (Least-Privilege Connection IAM Lockdown)
 
 The connection's service account needs:
 - `roles/aiplatform.user` — to call Vertex AI endpoints
@@ -406,7 +433,11 @@ The connection's service account needs:
 
 The user running the query needs:
 - `roles/bigquery.user` or `roles/bigquery.jobUser` — to run queries
-- `roles/bigquery.connectionUser` — to use the connection
+- `roles/bigquery.connectionUser` — granted **at the specific connection resource level** (not project-wide), while **withholding `roles/aiplatform.user` from human analysts** so they can only call approved models through BigQuery connections (never directly against `aiplatform.googleapis.com`)
+
+> **Important verified boundaries:**
+> 1. **Resource-scoped `connectionUser` via REST (`etag`-safe):** Because `bq` CLI lacks connection-level IAM commands, call the BigQuery Connection REST API (`:getIamPolicy` → merge binding keeping `etag` → `:setIamPolicy`) or Terraform `google_bigquery_connection_iam_member`.
+> 2. **Authorized Views do NOT bypass `bigquery.connections.use` (probed live `2026-12-01`):** An Authorized View wrapping `AI.GENERATE(..., connection_id => ...)` fails with `403 Access Denied: User does not have bigquery.connections.use permission` unless the caller also holds `roles/bigquery.connectionUser` on that connection (or outputs are materialized into a governed table behind the view). See the full [Enterprise Governance, Least-Privilege IAM & FinOps Guide](https://github.com/statmike/bigquery-data-science/blob/main/skills/bigquery-mlops/reference/governance-iam-and-finops.md).
 
 ### For the Cloud AI service models
 
@@ -653,7 +684,8 @@ Reservation IDs accept lowercase alphanumerics and dashes only — **no undersco
 
 | Index type | Gate |
 |---|---|
-| Vector | `CREATE` rejected below **5,000 rows**; population waits for roughly **10 MB** |
+| AI Index (`CREATE AI INDEX`, Preview) | No minimum row gate; up to **1M rows** on-demand (`100M` with `BACKGROUND` reservation) across up to 50 `STRING` columns. Mutually exclusive with `CREATE VECTOR INDEX` and autonomous generated embedding columns; inspect via `INFORMATION_SCHEMA.AI_INDEXES` / `AI_INDEX_COLUMNS`. |
+| Vector | `CREATE` rejected below **5,000 rows** or `> 2,000` dims; population waits for roughly **10 MB** |
 | Search | `CREATE` succeeds at any size, but the index stays `TEMPORARILY DISABLED` until the base table passes **10 GiB** (`10737418240` bytes) |
 
 A search index on a small table is not an error you will see at `CREATE` time — it shows up later as `index_status` `TEMPORARILY DISABLED` with `coverage_percentage` 0 and a `disable_reason` naming the threshold. Because nothing at demonstration scale clears 10 GiB, this project uses `lexical_search_columns` on a vector index for keyword matching rather than a search index.
