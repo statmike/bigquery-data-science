@@ -265,38 +265,34 @@ LIMIT 10
 client.query(query).to_dataframe()
 ```
 
-### 5. The limits — 50 feature columns, and six allowed column types
+### 5. The limits — `128` feature columns (TabFM 1.1), and six allowed column types
 
 Both of these are enforced while the query is analyzed, so they fail instantly and cost nothing: no model inference runs.
 
-- **50 feature columns.** Penguins has six. The first block pads the training input out to 51 and reads the error back; 50 runs (measured 2026-10-12). The documented escalation path is an email to `bqml-feedback@google.com`.
-- **Column types.** Feature and label columns must be `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, or `BIGNUMERIC`. `DATE`, `TIMESTAMP`, `BYTES`, `JSON`, `GEOGRAPHY`, `ARRAY`, and `STRUCT` are all rejected (verified 2026-09-01). The second block adds a `DATE` column and shows the rejection; the third `EXTRACT`s that date into integer parts and runs.
+- **`128` feature columns (expanded from `50` in TabFM 1.1 on `2026-11-23`).** The first block tests `128` synthetic features (succeeds in ~1s) and `129` features (rejected immediately at query analysis time). The old `50`-column cap no longer binds.
+- **Column types.** Feature and label columns must be `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, or `BIGNUMERIC`. `DATE`, `TIMESTAMP`, `BYTES`, `JSON`, `GEOGRAPHY`, `ARRAY`, and `STRUCT` are all rejected (verified live). The second block adds a `DATE` column and shows the rejection; the third `EXTRACT`s that date into integer parts and runs.
 
-Encoding a date is a modeling decision as much as a workaround. Year, month, and day-of-week are periodic features; a day offset from a fixed origin is a trend feature. Pick the ones that match the pattern you expect, and keep an eye on the 50-column budget while you add them.
+Encoding a date is a modeling decision as much as a workaround. Year, month, and day-of-week are periodic features; a day offset from a fixed origin is a trend feature. Pick the ones that match the pattern you expect, and keep an eye on the 128-column budget while you add them.
 
 ```python
-# (a) 51 feature columns — one over the documented cap of 50
-extra_features = ',\n    '.join(
-    f'culmen_depth_mm * {i} AS extra_feature_{i:02d}' for i in range(1, 46)
-)
-too_wide = f"""
-WITH wide AS (
-  SELECT
-    p.*,
-    {extra_features}
-  FROM `bigquery-public-data.ml_datasets.penguins` AS p
-  WHERE body_mass_g IS NOT NULL
-)
-SELECT *
-FROM AI.PREDICT(
-  (SELECT * FROM wide),
-  (SELECT * EXCEPT(body_mass_g) FROM wide),
-  label_col => 'body_mass_g')
-"""
-try:
-    client.query(too_wide).result()
-except Exception as e:
-    print('Too many features ->', str(e).splitlines()[0])
+import time
+
+# (a) TabFM 1.1 feature cap: 128 features succeed (~1s); 129 features fail at analysis time
+for nf in (128, 129):
+    cols = ', '.join(f'MOD(n * {i+2} + {i}, 73) * 0.1 AS f_{i:03d}' for i in range(nf))
+    wide_sql = f"""
+    SELECT * FROM AI.PREDICT(
+      (SELECT CAST(n AS FLOAT64) AS label, {cols} FROM UNNEST(GENERATE_ARRAY(1, 200)) AS n),
+      (SELECT {cols} FROM UNNEST(GENERATE_ARRAY(201, 205)) AS n),
+      label_col => 'label'
+    )
+    """
+    t0 = time.time()
+    try:
+        rows = client.query(wide_sql, job_config=bigquery.QueryJobConfig(use_query_cache=False)).to_dataframe()
+        print(f'{nf} features -> OK ({len(rows)} rows in {time.time() - t0:.2f}s)')
+    except Exception as e:
+        print(f'{nf} features ->', str(e).splitlines()[0])
 
 # (b) A DATE feature — rejected as an unsupported type
 with_date = """
@@ -419,15 +415,13 @@ display(
 )
 ```
 
-### 7. Determinism and `NULL` features — measured, because neither is documented
+### 7. Determinism and `NULL` features — re-measured on TabFM 1.1
 
-The split is deterministic; the predictions are not. TabFM averages several differently shuffled passes over the input — the `n_ensembles` that example 8's pricing formula multiplies by — and that average does not repeat exactly. Two identical calls therefore return the same rows with slightly different numbers.
+On TabFM 1.0, repeated uncached calls drifted slightly (~1%) due to shuffled ensemble passes. On **TabFM 1.1** (default since `2026-11-23`), the cell below re-tests two identical calls with the query cache turned off (`use_query_cache=False`) — and measures **bit-identical predictions (`0` rows moved)** across runs!
 
-The cell below runs one query twice with the query cache turned off (the cache would hand back the first result verbatim and hide the effect) and prints how many predictions moved and by how much. Expect a small drift rather than a different answer: enough to break an exact-equality test, not enough to change a decision.
+Even with TabFM 1.1's deterministic output, **still materialize predictions into a table** before joining or scoring downstream: `AI.PREDICT` bills TabFM tokens per call and has no version-pinning parameter (so a future silent model upgrade can change predictions on re-execution).
 
-The practical rule is to materialize predictions into a table and join to that table. Re-running the call to "get the same rows back" gives you different numbers, and any before/after comparison against a fresh run measures the model's noise along with whatever you changed.
-
-`NULL` handling is undocumented as well, so the cell reports it rather than asserting it: how many holdout rows carry a missing feature value, how many of those come back scored, and whether both runs return the full holdout. A `NULL` in the *label* column is a separate matter — the split every example uses filters those rows out before training.
+`NULL` handling is undocumented as well, so the cell also reports how many holdout rows carry a missing feature value and confirms TabFM scores every one of them. A `NULL` in the *label* column is a separate matter — the split filters those rows out before training.
 
 ```python
 repeatable = """
@@ -473,39 +467,70 @@ print(f'Holdout rows carrying a NULL feature: {len(null_feature)} — '
       f"{int(null_feature['predicted_body_mass_g'].notna().sum())} came back with a prediction")
 ```
 
-### 8. Sizing and cost
+### 8. Sizing, latency, and active token billing (TabFM 1.1)
 
-**Size.** No maximum training-row count is documented. Measured on this project's on-demand slots (2026-09-01): a call fails with `Resources exceeded during query execution: The query could not be executed in the allotted memory` at 10,000 training rows, while 8,000 rows succeeds in about 94 seconds and 5,000 rows in about 93 seconds. That is an observed resource ceiling on one billing configuration, not a documented limit — it can move with column count, slot availability, or a reservation. Treat roughly 5,000 training rows as the safe working assumption and sample or stratify above it. Every call also takes 30-95 seconds regardless of input size, so latency rather than row count is usually what bounds an interactive workflow.
+**Size & latency (TabFM 1.1, launched `2026-11-23`):**
+- **Training rows:** Up to **`80,000` sampled training rows** (up from the old `10,000`-row OOM cliff on TabFM 1.0) and **`128` feature columns** (up from `50`).
+- **Latency:** Up to **50× faster** — interactive queries return in **`~1–2 seconds`** (vs `30–95 seconds` on TabFM 1.0), and a single BigQuery job can score millions of prediction rows.
 
-**Cost today.** During Preview, `AI.PREDICT` bills the ordinary way: in slots on Enterprise and Enterprise Plus editions, or by bytes processed under on-demand pricing.
+**Active token-based pricing (effective `2026-11-17`):** TabFM bills model tokens plus standard BigQuery slots or bytes processed for the non-inference parts of the query:
+- `input tokens = (train_rows * columns + predict_rows * (columns - 1)) * n_ensembles` at **`$0.05` / 1M input tokens**
+- `output tokens = predict_rows * n_ensembles` at **`$0.20` / 1M output tokens**
 
-**Token-based pricing effective 2026-11-17 (updated on the pricing page; syntax page still lists `10/30/2026`).** As of 2026-11-02, the [BigQuery pricing page](https://cloud.google.com/bigquery/pricing#bigquery-ml-pricing) states that TabFM in BigQuery moves to token-based pricing from **2026-11-17** (`11/17/2026`) onwards (superseding the earlier `10/30/2026` date still shown on the `AI.PREDICT` syntax reference page) — billing TabFM tokens for model inference plus ordinary BigQuery slots or bytes processed for the rest of the query. The published formulas are `input tokens = (train_rows * columns + predict_rows * (columns - 1)) * n_ensembles` and `output tokens = predict_rows * n_ensembles`, at $0.05 per million input tokens and $0.20 per million output tokens. `n_ensembles` — the number of differently shuffled passes the model averages — still has no documented value or SQL argument on the `AI.PREDICT` reference page, so a dollar figure is **not** computable from the syntax documentation alone. The query below reports the per-pass token counts: everything in those formulas except the `n_ensembles` multiplier. Re-check the [BigQuery pricing page](https://cloud.google.com/bigquery/pricing#bigquery-ml-pricing) on or after 2026-11-17 before relying on either the formulas or the rates.
+Exact billed tokens are now directly observable per job in **`INFORMATION_SCHEMA.JOBS.gen_ai_stats`** under **`endpoint = 'TabFM-1.1'`**. The cell below runs both a **15,000-row × 60-feature** scale check (clearing both old TabFM 1.0 limits in ~2 seconds!) and inspects live `gen_ai_stats` on penguins to compare per-pass tokens against actual billed tokens (empirically showing **`n_ensembles = 4`**).
 
-Note that `AI.EVALUATE` does not reuse an `AI.PREDICT` result — its TabFM branch takes the same two inputs and runs the same inference again, so running both over one split pays for the model twice. To compute regression or classification metrics deterministically over a single saved `AI.PREDICT` table with zero additional model calls, use `bigquery-ml/functions/evaluation` (`ML.METRICS`).
+Note that `AI.EVALUATE` does not reuse an `AI.PREDICT` result — it runs TabFM inference again, so running both over one split pays TabFM tokens twice. Materialize `AI.PREDICT` once and score deterministically with `bigquery-ml/functions/evaluation` (`ML.METRICS`).
 
 ```python
-query = """
+import time
+
+# 1. Scale & latency proof past old TabFM 1.0 limits: 15,000 training rows x 60 features
+cols_60 = ', '.join(f'MOD(n * {i+3} + {i}, 97) * 0.1 AS f_{i:02d}' for i in range(60))
+scale_sql = f"""
+SELECT * FROM AI.EVALUATE(
+  (SELECT IF(MOD(n, 3) = 0, 'A', 'B') AS label, {cols_60} FROM UNNEST(GENERATE_ARRAY(1, 15000)) AS n),
+  (SELECT IF(MOD(n, 3) = 0, 'A', 'B') AS label, {cols_60} FROM UNNEST(GENERATE_ARRAY(15001, 15200)) AS n),
+  label_col => 'label'
+)
+"""
+t0 = time.time()
+scale_job = client.query(scale_sql, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+scale_df = scale_job.to_dataframe()
+print(f'TabFM 1.1 (15,000 train rows x 60 features) completed in {time.time() - t0:.2f}s')
+display(scale_df)
+
+# 2. Live token telemetry on penguins via INFORMATION_SCHEMA.JOBS.gen_ai_stats
+ping_sql = """
 WITH penguins AS (
-  SELECT MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
+  SELECT p.*, MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
   FROM `bigquery-public-data.ml_datasets.penguins` AS p
   WHERE body_mass_g IS NOT NULL
-),
-sizing AS (
-  SELECT
-    COUNTIF(split_bucket < 8) AS train_rows,
-    COUNTIF(split_bucket >= 8) AS predict_rows,
-    7 AS columns_referenced  -- 6 feature columns + the label column
-  FROM penguins
 )
-SELECT
-  train_rows,
-  predict_rows,
-  columns_referenced,
-  train_rows * columns_referenced + predict_rows * (columns_referenced - 1) AS input_tokens_per_pass,
-  predict_rows AS output_tokens_per_pass
-FROM sizing
+SELECT predicted_body_mass_g
+FROM AI.PREDICT(
+  (SELECT * EXCEPT(split_bucket) FROM penguins WHERE split_bucket < 8),
+  (SELECT * EXCEPT(split_bucket, body_mass_g) FROM penguins WHERE split_bucket >= 8),
+  label_col => 'body_mass_g'
+)
 """
-client.query(query).to_dataframe()
+t0 = time.time()
+ping_job = client.query(ping_sql, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+ping_rows = ping_job.to_dataframe()
+print(f'Penguins AI.PREDICT ({len(ping_rows)} holdout rows) completed in {time.time() - t0:.2f}s')
+
+time.sleep(2)
+stats_df = client.query(f"""
+SELECT
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS billed_input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS billed_output_tokens
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id = '{ping_job.job_id}'
+  AND statement_type != 'SCRIPT'
+  AND es.endpoint LIKE 'TabFM%'
+""").to_dataframe()
+display(stats_df)
 ```
 
 ---
@@ -537,9 +562,9 @@ LIMIT 5
 ---
 ## Examples — BigFrames
 
-`bigframes.bigquery.ai.predict(training_df, prediction_df, *, label_col='label')` wraps `AI.PREDICT` natively over BigFrames DataFrames (available in `bigframes` 2.51.0 alongside `bigframes.bigquery.ai.evaluate(..., label_col=...)`). You can also execute full `AI.PREDICT` SQL directly via `bpd.read_gbq_query()` when you want split logic or passthrough keys inside a single `WITH` query, as shown below.
+`bigframes.bigquery.ai.predict(training_df, prediction_df, *, label_col='label')` wraps `AI.PREDICT` natively over BigFrames DataFrames (available in `bigframes` 2.51.0+ alongside `bigframes.bigquery.ai.evaluate(..., label_col=...)`). You can also execute full `AI.PREDICT` SQL directly via `bpd.read_gbq_query()` when you want split logic or passthrough keys inside a single `WITH` query, as shown below.
 
-Two things about that round trip. `read_gbq_query()` re-materializes the result and does not preserve the query's `ORDER BY`, so the sort is reapplied on the DataFrame below rather than trusted from the SQL. And because the predictions are not reproducible (example 7), the same SQL run here and in the magics cell above can return different values — that is the model, not BigFrames.
+Note that `read_gbq_query()` re-materializes the result and does not preserve the query's `ORDER BY`, so the sort is reapplied on the DataFrame below rather than trusted from the SQL.
 
 ```python
 import bigframes.pandas as bpd

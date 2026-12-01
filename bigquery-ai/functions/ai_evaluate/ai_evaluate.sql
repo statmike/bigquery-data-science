@@ -30,8 +30,11 @@
 --          ../../../bigquery-ml/functions/evaluation/evaluation.sql
 -- Note: the TabFM branch returns no ai_evaluate_status column and no RMSE.
 --
--- TabFM limits (documented on the AI.PREDICT page): at most 50 feature columns
---   and at most 10 classes. Keep the training relation to a few thousand rows.
+-- TabFM 1.1 limits (default since 2026-11-23): up to 80,000 sampled training
+--   rows (up from 10,000), at most 128 feature columns (up from 50), and at
+--   most 10 classes. Interactive latency ~1-2s; token billing active 2026-11-17
+--   (inspectable per job in INFORMATION_SCHEMA.JOBS.gen_ai_stats under
+--   endpoint = 'TabFM-1.1').
 --
 -- Reproducibility: this function is NOT reproducible run to run, on either
 --   branch, and pinning `model` does not fix it. On a deterministic synthetic

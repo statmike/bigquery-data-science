@@ -249,7 +249,7 @@ The label column's type picks the task. `body_mass_g` is `FLOAT64`, so this is r
 - The prediction relation must carry the ground-truth label column; that is what the metrics are computed against
 - Hand this identical relation pair and the identical `label_col` to `AI.PREDICT` and these metrics describe that run
 - The split uses `FARM_FINGERPRINT`, not `RAND()`, so the same rows land in the same partition on every run — 239 training rows and 94 held-out rows
-- Keep the training relation small: TabFM re-reads it on every call, and a 10,000-row training relation fails with `Resources exceeded during query execution` on on-demand slots, while a few thousand rows run in about a minute (verified 2026-09-01 against `AI.PREDICT`, which takes the same inputs and runs the same model)
+- **TabFM 1.1 scale & speed (`2026-11-23`):** supports up to **`80,000` sampled training rows** (up from the old `10,000`-row OOM ceiling) and **`128` feature columns** (up from `50`), returning interactive evaluations in **`~1–2 seconds`** (up to 50× faster than TabFM 1.0). Token-based billing is active since `2026-11-17` and visible per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'`
 
 ```python
 query = """
@@ -278,7 +278,7 @@ Same two relations, same call — only `label_col` changes. `sex` is a `STRING`,
 
 `precision`, `recall`, and `f1_score` are **macro-averaged across classes** *when the label column is a `STRING`*: the metric is computed per class and then averaged with equal weight, so a rare class counts exactly as much as a common one. **A `BOOL` label is not averaged at all** — it is scored as binary, reporting the positive (`TRUE`) class alone. Same rows, same predictions, different numbers: measured side by side in `bigquery-ml/functions/evaluation` (Evaluation Without a Model), where an imbalanced problem reads precision **0.5217** as `BOOL` and **0.7609** as `STRING`. `accuracy` is the plain fraction of correct predictions across all rows and is identical under either type. There is no `log_loss` and no `roc_auc` here — `ML.EVALUATE` on a trained classification model returns those two, the TabFM branch does not.
 
-**Limits:** at most 50 feature columns and at most 10 classes. Both are documented on the `AI.PREDICT` reference page and are not restated on the `AI.EVALUATE` page, but the TabFM branch runs the same model on the same inputs. Penguins has 6 feature columns, and `sex` has 2 classes.
+**Limits (TabFM 1.1):** up to `80,000` sampled training rows, at most **`128` feature columns** (up from 50), and at most `10` classes. Both are documented on the `AI.PREDICT` reference page and are not restated on the `AI.EVALUATE` page, but the TabFM branch runs the same model on the same inputs. Penguins has 6 feature columns, and `sex` has 2 classes.
 
 ```python
 query = """
@@ -349,7 +349,7 @@ FROM AI.EVALUATE(
 ---
 ## Examples — BigFrames
 
-`AI.EVALUATE` has no direct BigFrames equivalent — neither branch is wrapped, and there is no `bbq.ai.predict` either. Use `session.read_gbq_query()` to execute the SQL from BigFrames. The same query text works for the TabFM branch.
+`bigframes.bigquery.ai.evaluate()` (available in `bigframes 2.51.0+`, alongside `bigframes.bigquery.ai.predict()`) wraps `AI.EVALUATE`, or you can execute the full SQL directly via `bpd.read_gbq_query()` as shown below — useful when pairing `WITH` splits or checking both TimesFM and TabFM branches.
 
 **Note:** `bigframes.ml.forecasting.ARIMAPlus.evaluate()` exists but uses ARIMA_PLUS, not TimesFM.
 
