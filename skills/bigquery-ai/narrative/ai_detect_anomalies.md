@@ -224,7 +224,7 @@ client.query(query).to_dataframe()
 
 The `context_window` controls how many historical time points the model uses to learn patterns. Supported values depend on the model:
 - **TimesFM 2.5** (default): 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 — the smallest window covering your input data is auto-selected when unspecified
-- **TimesFM 3.0** (Preview): any multiple of 32 from 64 to 2048 — the maximum, 2048, is used when unspecified
+- **TimesFM 3.0** (Preview): any multiple of 32 from 64 to 2048 — auto-selects the smallest `n * 32` bucket covering your history when unspecified (capped at 2,048); set an explicit smaller value only when capping a longer history
 
 A larger window can capture longer-term patterns but uses more resources.
 

@@ -213,7 +213,7 @@ The `context_window` controls how many historical time points the model uses. Co
 
 Supported values:
 - **TimesFM 2.5:** 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 — auto-selects the smallest window covering the history when unspecified
-- **TimesFM 3.0:** any multiple of 32 from 64 to 2048 — uses the maximum, 2048, when unspecified
+- **TimesFM 3.0:** any multiple of 32 from 64 to 2048 — auto-selects the smallest `n * 32` bucket covering your history when unspecified (capped at 2,048); set an explicit smaller value only when capping a longer history
 
 The legal set depends on the model, so `context_window` and `model` belong together — the sweep below pins `model => 'TimesFM 2.5'`. The four windows it uses are legal on both versions; `4096` and above are 2.5-only, and a value off the 2.5 grid (`96`, say) is rejected on 2.5 but accepted on 3.0. A window larger than the history you pass in is not an error — the model simply sees all of it, and the metrics stop changing once the window covers the whole relation.
 

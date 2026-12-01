@@ -66,7 +66,7 @@ Combine **four independent levers** so no runaway SQL query or unpinned model ca
    - **Critical nuances:** Output token quotas **include Gemini `thoughts_token_count`** (reasoning tokens); these quotas **exclude `AI.EMBED`**.
 2. **Pre-Flight Sizing & Cost Levers in SQL**:
    - Run free **`AI.COUNT_TOKENS(..., endpoint => '...')`** before large `AI.GENERATE*` batches (input tokens only; does not predict `thoughts_token_count`).
-   - Pin **`context_window`** explicitly on **`TimesFM 3.0`** (active token billing `2026-12-01`: `$0.05/mtok` in, `$0.20/mtok` out) — omitting `context_window` defaults `L` to the maximum **`2,048`**, multiplying input tokens by up to `10x` vs `context_window => 192`.
+   - Cap **`context_window`** explicitly on **`TimesFM 3.0`** when your historical table holds more points than the lookback you need (`historical_points > context_window`). TimesFM 3.0 moves to token-based pricing (`$0.05/mtok` in, `$0.20/mtok` out) **as early as `2026-12-01`** (target enforcement date; `gen_ai_stats` already logs the endpoint placeholder). Because omitting `context_window` auto-selects the smallest covering `n * 32` bucket `>= N` (capped at `2,048`), an explicit window saves tokens only when truncating longer histories (e.g., capping a 352-day table to `192` trims ~45% of input tokens, and capping a multi-year/hourly `>= 2,048`-point table to `192` cuts input tokens up to ~10x; on short series `N <= target_window`, omitting it already tight-fits).
    - Materialize **`AI.PREDICT`** (TabFM 1.1, active token billing `2026-11-17`) once and score with model-free **`ML.METRICS`** instead of paying `AI.EVALUATE` for a duplicate `4x`-ensemble pass.
    - Use **GA `optimization_mode => 'MINIMIZE_COST'`** on `AI.IF` and `AI.CLASSIFY` (single & multi-label, `>= 3,000` rows) paired with `$0`-Vertex GA `embeddinggemma-300m` embeddings.
    - Always apply `LIMIT` / sampling inside a **materialized table or CTE** before calling scalar `AI.*` functions.
@@ -156,7 +156,7 @@ SET OPTIONS (
   - [`enterprise_search_rerank.md`](../../bigquery-ai/narrative/enterprise_search_rerank.md) (`bigquery-ai/workflows/enterprise_search_rerank/`) — End-to-end live `gen_ai_stats` audit across `gemini-4-neon`, `gemini-3.8-flash`, `embeddinggemma-2`, `embeddinggemma-300m`, and GA `AI.CLASSIFY` `cost_optimization_stats`
   - [`ai_generate.md`](../../bigquery-ai/narrative/ai_generate.md) & [`ai_agg.md`](../../bigquery-ai/narrative/ai_agg.md) — Live `thoughts_token_count` and `function_stats` audits on `gemini-4-neon`
   - [`ai_predict.md`](../../bigquery-ai/narrative/ai_predict.md) — Live `TabFM-1.1` token telemetry (`4x` ensemble verification)
-  - [`ai_forecast.md`](../../bigquery-ai/narrative/ai_forecast.md) — Active `TimesFM 3.0` `context_window` token-cost sizing
+  - [`ai_forecast.md`](../../bigquery-ai/narrative/ai_forecast.md) — `TimesFM 3.0` `context_window` truncation & token-cost sizing
 - **Sister Guides**:
   - [`monitoring-drift-and-evaluation.md`](monitoring-drift-and-evaluation.md) — Drift monitoring, `STDDEV_POP` flatline quarantine, and `ML.METRICS` evaluation
   - [`model-registry-export-and-serving.md`](model-registry-export-and-serving.md) — Custom Org Policies on `bigquery.googleapis.com/Model` & serving boundaries

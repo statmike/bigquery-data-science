@@ -256,12 +256,12 @@ df
 
 ### 7. Setting the context window
 
-The `context_window` controls how many of the most recent historical points the model sees. The two model versions handle it differently:
+The `context_window` controls how many of the most recent historical points the model sees. Both model versions auto-select the smallest supported grid bucket covering your input data when omitted, up to their respective caps:
 
-- **TimesFM 2.5** (default): 64, 128, 256, 512, 1024, 2048, 4096, 8192 or 15360. When unspecified, the smallest window covering your data is auto-selected. Any other value is rejected.
-- **TimesFM 3.0**: a multiple of 32 from 64 to 2048. When unspecified, the **maximum** (2048) is used, and points older than that are ignored. A value above 2048 is rejected; a value that is not a multiple of 32 is accepted rather than rejected, so stay on the documented grid if you want to know what the model saw.
+- **TimesFM 2.5** (default): `64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360`. When unspecified, the smallest bucket covering your data is auto-selected (up to `15,360`). Any off-grid value is rejected.
+- **TimesFM 3.0** (Preview): `n * 32` for `n` in `[2, 64]` (`64` to `2,048`). When unspecified, BigQuery also auto-selects the **smallest supported `n * 32` bucket `>=` your historical length** (capped at `2,048`; points older than that are ignored). *(Note: the prose on the public `AI.FORECAST` reference page currently states a `2,048` default, whereas the sizing table directly beneath it maps `(1, 64] -> 64`, `(65, 128] -> 128`, etc. for both `TimesFM 2.5` and `TimesFM 3.0`.)* Values above `2,048` are rejected; off-grid values like `100` are accepted rather than rejected, so stay on the `n * 32` grid if you want deterministic bounds.
 
-> **Active TimesFM 3.0 token-billing lever (effective `2026-12-01`):** TimesFM 3.0 bills **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens** (`1 data point = 1 token`: `input = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)`). Because omitting `context_window` on TimesFM 3.0 defaults `L` to the maximum **`2,048`**, explicitly pinning `context_window` (for example, `192` instead of `2,048` on a 6-month daily series) directly cuts input token spend by up to **10×**.
+> **TimesFM 3.0 token billing & `context_window` sizing rule:** TimesFM 3.0 moves to token-based pricing (**`$0.05` / 1M input tokens**, **`$0.20` / 1M output tokens**, plus BigQuery compute; `1 data point = 1 token`: `input = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)`) **as early as `2026-12-01`** (public pricing target enforcement date; `INFORMATION_SCHEMA.JOBS.gen_ai_stats` already logs `endpoint = 'TimesFM 3.0'` with token arrays ready to populate once metering activates). Because omitting `context_window` auto-fits the smallest covering bucket `>= N`, passing an explicit `context_window` **reduces input tokens only when capping a longer history** (`historical_points > context_window` — e.g., pinning `192` on a `352`-day table cuts input tokens ~45%, and up to ~10× on multi-year or hourly histories `>= 2,048` points). On a shorter series (`N <= target_window`), omitting it already picks the tightest covering bucket, so an explicit window does not lower cost.
 
 ```python
 query = f'''
@@ -279,6 +279,54 @@ FROM AI.FORECAST(
 )
 '''
 client.query(query).to_dataframe()
+```
+
+#### Verifying `context_window` truncation vs. auto-sizing on `TimesFM 3.0`
+
+To verify how `context_window` behaves empirically on `TimesFM 3.0`, run isolated uncached jobs (`use_query_cache=False`, one variant per job) on a **100-day slice** of `ai_forecast_sales` (`date > '2024-09-22'`, `N = 100` points):
+- `context_window => 64` and `96` (`< 100`) **truncate** the history and shift the forecast.
+- `context_window => 100` (off-grid), `128` (smallest covering `n * 32` bucket `>= 100`), and `2048` (`>= 100`) match **omitted** — confirming that truncation only happens when `context_window < historical_points`, and that shorter series already fit inside their smallest covering bucket when `context_window` is omitted.
+
+```python
+import pandas as pd
+
+# Isolated uncached runs (one variant per job) on a 100-day slice of ai_forecast_sales
+variants = [None, 64, 96, 100, 128, 2048]
+job_config = bigquery.QueryJobConfig(use_query_cache=False)
+forecasts = {}
+
+for cw in variants:
+    cw_clause = f",\n  context_window => {cw}" if cw is not None else ""
+    sql = f'''
+SELECT forecast_timestamp, forecast_value
+FROM AI.FORECAST(
+  (SELECT date, daily_sales FROM `{PROJECT_ID}.{DATASET_ID}.ai_forecast_sales`
+   WHERE date > '2024-09-22'),
+  data_col => 'daily_sales',
+  timestamp_col => 'date',
+  model => 'TimesFM 3.0',
+  horizon => 5{cw_clause}
+)
+ORDER BY forecast_timestamp
+'''
+    df_v = client.query(sql, job_config=job_config).to_dataframe()
+    forecasts[cw] = df_v['forecast_value'].tolist()
+
+base = forecasts[None]
+rows = []
+for cw in variants:
+    vals = forecasts[cw]
+    max_diff = max(abs(a - b) for a, b in zip(vals, base))
+    rows.append({
+        'context_window_arg': 'omitted (auto 128)' if cw is None else str(cw),
+        'truncates_100d_history': (cw is not None and cw < 100),
+        'day1_forecast': round(vals[0], 2),
+        'day5_forecast': round(vals[-1], 2),
+        'max_abs_diff_vs_omitted': round(max_diff, 4),
+    })
+
+print('=== Live TimesFM 3.0 truncation check on 100-day slice (use_query_cache=False) ===')
+display(pd.DataFrame(rows))
 ```
 
 ### 8. TimesFM 3.0 (Preview): multivariate forecasting with `target_cols`
@@ -402,14 +450,21 @@ client.query(query).to_dataframe()
 
 **Production pattern (verified live):**
 1. Mask the last `H` dates' target and past-covariate values to `NULL` (`IF(date > cutoff, NULL, daily_sales)`) while keeping known `future_covariate_cols` (`promo_flag`, `is_weekend`) populated on the holdout dates.
-2. Run `AI.FORECAST(..., model => 'TimesFM 3.0', context_window => 192, ...)` — explicitly pinning `context_window => 192` instead of the `2,048` default to control active `2026-12-01` TimesFM 3.0 input token billing!
+2. Run `AI.FORECAST(..., model => 'TimesFM 3.0', ...)` and compare **omitted `context_window`** (auto-sized to `352` for this table's `352` historical days) against an explicit cap (`context_window => 192`). On a `352`-day series, capping to `192` trims ~45% of input tokens (`1.80×` lower); on multi-year or hourly tables (`>= 2,048` historical points), capping to `192` cuts input tokens by up to **`10.3×`** once TimesFM 3.0 token billing activates (target enforcement as early as `2026-12-01`). On shorter series (`N <= 192`), omitting `context_window` already selects the tightest covering bucket.
 3. Join the forecasted values back to the true unmasked holdout actuals and score deterministically via model-free `bigquery-ml/functions/evaluation` (`ML.METRICS(..., task_type => 'regression')`).
 
 > **Gotcha (verified live):** When `future_covariate_cols` is supplied, `horizon` is **silently truncated** to the number of future covariate rows present (`horizon => 14` with only `7` future rows returns `7` rows with zero errors and `ai_forecast_status = ''`).
 
 ```python
-# Backtest TimesFM 3.0 with covariates over the last 14 days of 2024 using NULL-masked targets -> ML.METRICS
-backtest_sql = f'''
+# Backtest TimesFM 3.0 with covariates over the last 14 days of 2024 (352 historical days)
+# Compare omitted context_window (auto-sized to 352) vs explicit cap context_window => 192
+backtest_rows = []
+last_job_id = None
+for label, cw_clause in [
+    ('omitted (auto 352d)', ''),
+    ('explicit cap (context_window => 192)', '    context_window => 192,\n'),
+]:
+    backtest_sql = f'''
 WITH masked_input AS (
   SELECT
     date,
@@ -431,15 +486,19 @@ backtest_preds AS (
     timestamp_col => 'date',
     model => 'TimesFM 3.0',
     horizon => 14,
-    context_window => 192,
-    past_covariate_cols => ['web_visits'],
+{cw_clause}    past_covariate_cols => ['web_visits'],
     future_covariate_cols => ['promo_flag', 'is_weekend']
   ) AS f
   JOIN `{PROJECT_ID}.{DATASET_ID}.ai_forecast_sales_mv` AS a
     ON DATE(f.date) = a.date
   WHERE a.daily_sales IS NOT NULL
 )
-SELECT *
+SELECT
+  '{label}' AS config,
+  ROUND(mean_absolute_error, 2) AS mae,
+  ROUND(SQRT(mean_squared_error), 2) AS rmse,
+  ROUND(median_absolute_error, 2) AS median_ae,
+  ROUND(r2_score, 4) AS r2_score
 FROM ML.METRICS(
   (SELECT actual_sales, predicted_sales FROM backtest_preds),
   task_type => 'regression',
@@ -447,20 +506,63 @@ FROM ML.METRICS(
   predicted_col => 'predicted_sales'
 )
 '''
-print('=== Covariate-aware TimesFM 3.0 14-day holdout backtest (ML.METRICS) ===')
-display(client.query(backtest_sql).to_dataframe())
+    job = client.query(backtest_sql, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+    backtest_rows.append(job.to_dataframe())
+    last_job_id = job.job_id
 
-# Also compare explicit context_window=192 vs default 2,048 token footprint formula
+print('=== Covariate-aware TimesFM 3.0 14-day holdout backtest (352d history, ML.METRICS) ===')
+display(pd.concat(backtest_rows, ignore_index=True))
+
+# Token-footprint sizing formula across short, 1-year, and multi-year histories
+# Formula (1 data point = 1 token): input = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)
 sizing_sql = '''
+WITH scenarios AS (
+  SELECT '1. Short (100 pts) — omitted' AS scenario, 100 AS history_pts, CAST(NULL AS INT64) AS explicit_cw, 'Auto-fits smallest bucket >= 100 (explicit cw >= 128 adds no savings)' AS takeaway UNION ALL
+  SELECT '2. Short (100 pts) — cw => 64', 100, 64, 'Explicit cap < N truncates history (cuts tokens ~47% vs omitted 128)' UNION ALL
+  SELECT '3. This table (352 pts) — omitted', 352, NULL, 'Auto-fits smallest bucket >= 352 (352 = 11 * 32)' UNION ALL
+  SELECT '4. This table (352 pts) — cw => 192', 352, 192, 'Explicit cap < N trims 352 -> 192 (~45% fewer input tokens)' UNION ALL
+  SELECT '5. Multi-year (2,500 pts) — omitted', 2500, NULL, 'Hits TimesFM 3.0 2,048 cap (older points ignored)' UNION ALL
+  SELECT '6. Multi-year (2,500 pts) — cw => 192', 2500, 192, 'Explicit cap < N trims 2,048 -> 192 (~90% fewer / 10.3x lower)'
+),
+resolved AS (
+  SELECT
+    scenario,
+    history_pts,
+    COALESCE(CAST(explicit_cw AS STRING), 'omitted') AS context_window_arg,
+    LEAST(
+      GREATEST(64, CAST(CEIL(LEAST(history_pts, COALESCE(explicit_cw, 2048)) / 32.0) * 32 AS INT64)),
+      2048
+    ) AS effective_L,
+    takeaway
+  FROM scenarios
+)
 SELECT
-  L AS context_window,
-  1 * (L * (1 + 1) + (L + 14) * 2) AS input_tokens_per_series,
-  1 * 14 * (1 + 1) AS output_tokens_per_series,
-  ROUND((L * 2 + (L + 14) * 2) / (192 * 2 + (192 + 14) * 2), 2) AS relative_input_cost_x
-FROM UNNEST([192, 512, 2048]) AS L
+  scenario,
+  history_pts,
+  context_window_arg,
+  effective_L,
+  (effective_L * (1 + 1) + (effective_L + 14) * 2) AS input_tokens_per_series,
+  (14 * (1 + 1)) AS output_tokens_per_series,
+  ROUND((effective_L * 2 + (effective_L + 14) * 2) / (192 * 2 + (192 + 14) * 2), 2) AS vs_cw192_x,
+  takeaway
+FROM resolved
+ORDER BY scenario
 '''
-print('=== TimesFM 3.0 context_window token-cost scaling (1 target, 1 past cov, 2 future covs, H=14) ===')
+print('=== TimesFM 3.0 context_window token scaling (1 target, 1 past cov, 2 future covs, H=14) ===')
 display(client.query(sizing_sql).to_dataframe())
+
+# Inspect INFORMATION_SCHEMA.JOBS.gen_ai_stats placeholder on the TimesFM 3.0 backtest job
+telemetry_sql = f'''
+SELECT
+  es.endpoint,
+  ARRAY_LENGTH(es.prompt_tokens_details) AS prompt_token_entries,
+  ARRAY_LENGTH(es.candidates_tokens_details) AS candidate_token_entries
+FROM `region-{LOCATION.lower()}`.INFORMATION_SCHEMA.JOBS,
+UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id = '{last_job_id}'
+'''
+print('=== INFORMATION_SCHEMA.JOBS.gen_ai_stats for TimesFM 3.0 backtest job ===')
+display(client.query(telemetry_sql).to_dataframe())
 ```
 
 ---

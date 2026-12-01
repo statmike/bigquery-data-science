@@ -66,7 +66,7 @@ FROM AI.FORECAST(
 | Model | Supported Context Window Lengths | Default when unspecified |
 |-------|----------------------------------|--------------------------|
 | TimesFM 2.5 | 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 | The smallest window covering the input data |
-| TimesFM 3.0 | `n * 32` for `n` in [2, 64] -- i.e. 64 to 2048 | The maximum, 2048; older points are ignored |
+| TimesFM 3.0 | `n * 32` for `n` in [2, 64] -- i.e. 64 to 2048 | Smallest `n * 32` bucket `>=` historical length, capped at 2,048 (older points ignored). *(Note: the public `AI.FORECAST` reference prose currently states a 2,048 default, while the sizing table directly beneath it maps `(1, 64] -> 64`, `(65, 128] -> 128`, etc. for both 2.5 and 3.0.)* |
 
 Measured: 2.5 rejects a value off its grid (`96` fails); 3.0 rejects a value above 2048 but accepts one that is not a multiple of 32 (`100` runs), so stay on the documented grid if you want to know what the model saw.
 
@@ -114,7 +114,7 @@ Measured: 2.5 rejects a value off its grid (`96` fails); 3.0 rejects a value abo
 
 **Locations:** All supported BigQuery ML locations.
 
-**Provisioned throughput & Pricing:** TimesFM 2.5 bills at BigQuery ML on-demand evaluation/prediction compute rates. **TimesFM 3.0 token-based pricing is active as of `2026-12-01`**: each data point counts as one token (`input tokens = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)`, `output tokens = S * H * (N_target + N_past_cov)`) at **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens** plus standard BigQuery compute. Because TimesFM 3.0 defaults `context_window` (`L`) to the maximum **`2,048`** when omitted, always pass an explicit `context_window` (e.g., `192` or `384` on the `n * 32` grid) to avoid overpaying for unneeded history tokens. Note: `INFORMATION_SCHEMA.JOBS.gen_ai_stats.endpoint_stats[].endpoint` logs `"TimesFM 2.5"` / `"TimesFM 3.0"` on TimesFM jobs (token detail arrays currently remain empty `[]` for TimesFM).
+**Provisioned throughput & Pricing:** TimesFM 2.5 bills at BigQuery ML on-demand evaluation/prediction compute rates. **TimesFM 3.0 moves to token-based pricing as early as `2026-12-01`** (public target enforcement date): each data point counts as one token (`input tokens = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)`, `output tokens = S * H * (N_target + N_past_cov)`) at **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens** plus standard BigQuery compute. Because omitting `context_window` auto-selects the smallest covering `n * 32` bucket `>=` historical length (capped at `2,048`), passing an explicit `context_window` (e.g., `192` or `384`) **reduces input tokens only when capping a longer history** (`historical_points > context_window` — e.g., ~45% fewer tokens when capping a 352-day table to 192, and up to ~10x fewer on multi-year/hourly histories `>= 2,048` points); on shorter series (`N <= target_window`), omitting it already fits the smallest covering bucket. Note: `INFORMATION_SCHEMA.JOBS.gen_ai_stats.endpoint_stats[].endpoint` already logs `"TimesFM 2.5"` / `"TimesFM 3.0"` on TimesFM jobs with token detail arrays (`[]`) ready to populate once token metering activates.
 
 **BigFrames API:** `bigframes.bigquery.ai.forecast(df, data_col=..., timestamp_col=...)` — Wraps `AI.FORECAST` SQL directly. No model object needed. Supports `id_cols`, `horizon`, `confidence_level`, `context_window`, and `model` parameters. Note: `bigframes.ml.forecasting.ARIMAPlus` is a different model (`ARIMA_PLUS`, not TimesFM).
 

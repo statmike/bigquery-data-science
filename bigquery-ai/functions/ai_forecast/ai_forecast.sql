@@ -110,6 +110,26 @@ FROM AI.FORECAST(
 
 
 -- =============================================================================
+-- Example 5b: Cap history with context_window (TimesFM 3.0 truncation check)
+-- =============================================================================
+-- On both TimesFM 2.5 and TimesFM 3.0, omitting context_window auto-selects the
+-- smallest supported grid bucket >= historical length (capped at 15,360 / 2,048).
+-- Passing context_window => 64 on a 100-day slice truncates history (shifting the
+-- forecast), whereas context_window => 128 or 2048 matches omitted on 100 points.
+SELECT forecast_timestamp, forecast_value
+FROM AI.FORECAST(
+  (SELECT date, daily_sales FROM `PROJECT_ID.DATASET.ai_forecast_sales`
+   WHERE date > '2024-09-22'),
+  data_col => 'daily_sales',
+  timestamp_col => 'date',
+  model => 'TimesFM 3.0',
+  horizon => 5,
+  context_window => 64
+)
+ORDER BY forecast_timestamp;
+
+
+-- =============================================================================
 -- Example 6: TimesFM 3.0 (Preview) -- multivariate forecasting with target_cols
 -- =============================================================================
 -- Two related daily series plus two covariates. History: 2024. Future: 14 days
@@ -189,8 +209,17 @@ ORDER BY date;
 -- aware TimesFM 3.0 forecast, hold out the last H days by masking the target to
 -- NULL while keeping future_covariate_cols populated, then score deterministically
 -- against the true actuals with ML.METRICS(task_type => 'regression').
--- Active 2026-12-01 TimesFM 3.0 token billing tip: always pin context_window
--- (e.g., 192 instead of the 2,048 default) to avoid overpaying for unneeded history.
+--
+-- TimesFM 3.0 token billing & context_window sizing tip:
+--   TimesFM 3.0 moves to token-based pricing ($0.05/1M input, $0.20/1M output)
+--   as early as 2026-12-01 (target enforcement date; gen_ai_stats logs the
+--   endpoint placeholder today). When context_window is omitted, BigQuery
+--   auto-selects the smallest covering n * 32 bucket >= history length (capped
+--   at 2,048). Pin an explicit context_window ONLY when capping a longer
+--   history (here 352 historical days capped to 192 cuts input tokens ~45%;
+--   on multi-year tables >= 2,048 points, capping to 192 cuts spend up to ~10x).
+--   On short series (N <= target window), omitting context_window already fits
+--   the smallest covering bucket and an explicit window will not lower cost.
 WITH masked_input AS (
   SELECT
     date,

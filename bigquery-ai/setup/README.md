@@ -158,7 +158,7 @@ Not all AI functions require the same setup. Here's a quick reference:
 | `AI.PARSE_DOCUMENT` | Optional | No | No | Needs `documentai.googleapis.com`; auto-provisions `bq-created-layout-parser` |
 | `AI.EMBED` | Text: Optional, Multimodal: Required | No | Required (unless `model => 'embeddinggemma-300m'` GA or `'embeddinggemma-2'` Preview) | Must include model version (`embeddinggemma-2` rejects `task_type`) |
 | `AI.SIMILARITY` | Text: Optional, Multimodal: Required | No | Required (unless `model => 'embeddinggemma-300m'` GA) | `embeddinggemma-2` is not supported in `AI.SIMILARITY` |
-| `AI.FORECAST` | No | No | No | Uses built-in TimesFM (`2.5` GA, `3.0` Preview — token billing active `2026-12-01`) |
+| `AI.FORECAST` | No | No | No | Uses built-in TimesFM (`2.5` GA, `3.0` Preview — token billing as early as `2026-12-01`) |
 | `AI.DETECT_ANOMALIES` | No | No | No | Uses built-in TimesFM (two-table or single-table `target_last_n_points`) |
 | `AI.PREDICT` | No | No | No | Uses built-in TabFM 1.1 (`80k` rows, `128` features; token billing active `2026-11-17`) |
 | `AI.EVALUATE` | No | No | No | Uses built-in TimesFM or TabFM 1.1 |
