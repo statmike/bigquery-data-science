@@ -58,6 +58,7 @@ from bigquery_data_science.tooling.reference_structure import check_reference
 from bigquery_data_science.tooling.run_notebook import (
     DEFAULT_CELL_TIMEOUT_SECONDS,
     execute_notebook,
+    sanitize_notebooks,
 )
 from bigquery_data_science.tooling.sql_companions import check_sql_companions
 from bigquery_data_science.tooling.status_labels import check_status_labels
@@ -486,6 +487,36 @@ def _cmd_run_notebook(args: argparse.Namespace) -> int:
     return 0 if (res.ok or args.allow_errors) else 1
 
 
+def _cmd_sanitize_notebooks(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    repo_root = Path(args.repo_root).resolve()
+    result = sanitize_notebooks(
+        target=target,
+        repo_root=repo_root,
+        fix=bool(args.fix),
+        project_ids=args.project_id or (),
+        detect_env_project=not bool(args.no_env_project),
+        check_error_outputs=not bool(args.allow_error_outputs),
+    )
+    if args.fix and result.modified_notebooks:
+        print(
+            f"Sanitized {result.sanitized_outputs} output(s) across "
+            f"{result.modified_notebooks} of {result.scanned_notebooks} notebook(s)"
+        )
+    if result.findings:
+        for finding in result.findings:
+            print(f"FAIL: {finding.format()}", file=sys.stderr)
+        if not args.fix:
+            print(
+                "Run 'uv run bigquery-data-science sanitize-notebooks --fix' "
+                "to redact sensitive values inside code-cell outputs.",
+                file=sys.stderr,
+            )
+        return 1
+    print(f"OK: {result.scanned_notebooks} notebook(s) verified clean (code-cell outputs only)")
+    return 0
+
+
 def _cmd_check_notebook_claims(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     repo_root = Path(args.repo_root).resolve()
@@ -687,6 +718,23 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             failed = True
         if not claim_errors:
             print("  [OK] high-precision notebook prose claims verified")
+
+        sanitize_result = sanitize_notebooks(
+            target=repo_root,
+            repo_root=repo_root,
+            fix=False,
+        )
+        if not sanitize_result.ok:
+            for finding in sanitize_result.findings:
+                print(f"  ERR (notebook-outputs): {finding.format()}", file=sys.stderr)
+            print(
+                "  HINT: run 'uv run bigquery-data-science sanitize-notebooks --fix' "
+                "to redact code-cell outputs.",
+                file=sys.stderr,
+            )
+            failed = True
+        else:
+            print(f"  [OK] {sanitize_result.scanned_notebooks} notebook(s) output hygiene verified")
 
         md_errors = check_markdown_files(repo_root=repo_root)
         for err in md_errors:
@@ -1152,6 +1200,53 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skills root directory (default: skills).",
     )
     p_run_nb.set_defaults(func=_cmd_run_notebook)
+
+    p_sanitize = sub.add_parser(
+        "sanitize-notebooks",
+        help=(
+            "Audit or redact sensitive values (project IDs/numbers, service accounts, "
+            "local paths, tokens) strictly inside notebook code-cell outputs."
+        ),
+    )
+    p_sanitize.add_argument(
+        "target",
+        nargs="?",
+        default=".",
+        help="Notebook path or directory root to audit/sanitize (default: .).",
+    )
+    p_sanitize.add_argument(
+        "--repo-root",
+        default=".",
+        help="Repository root directory for '<repo>/...' path context (default: .).",
+    )
+    sanitize_mode = p_sanitize.add_mutually_exclusive_group()
+    sanitize_mode.add_argument(
+        "--check",
+        action="store_true",
+        help="Audit code-cell outputs without modifying files (default).",
+    )
+    sanitize_mode.add_argument(
+        "--fix",
+        action="store_true",
+        help="Redact sensitive values strictly inside code-cell outputs in place.",
+    )
+    p_sanitize.add_argument(
+        "--project-id",
+        action="append",
+        default=[],
+        help="Additional runtime GCP project ID to redact as 'your-gcp-project-id' (repeatable).",
+    )
+    p_sanitize.add_argument(
+        "--no-env-project",
+        action="store_true",
+        help="Do not read runtime GCP project IDs from environment variables or .env.",
+    )
+    p_sanitize.add_argument(
+        "--allow-error-outputs",
+        action="store_true",
+        help="Do not flag cells containing unhandled execution error tracebacks.",
+    )
+    p_sanitize.set_defaults(func=_cmd_sanitize_notebooks)
 
     p_claims = sub.add_parser(
         "check-notebook-claims",
