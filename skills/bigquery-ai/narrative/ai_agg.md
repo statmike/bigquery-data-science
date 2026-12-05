@@ -18,7 +18,7 @@
 - `AI.GENERATE` is a **scalar** function — returns one result per input row
 - `AI.AGG` automatically batches large datasets; `AI.GENERATE` requires manual batching
 
-**Featured in:** `workflows/content_analysis` (Content Analysis Pipeline) | `workflows/content_moderation` (Content Moderation) | `workflows/document_intelligence` (Document Intelligence) | `workflows/log_analysis` (Log Analysis) | `workflows/claims_adjustment` (Insurance Claims Adjustment)
+**Featured in:** `workflows/content_analysis` (Content Analysis Pipeline) | `workflows/content_moderation` (Content Moderation) | `workflows/document_intelligence` (Document Intelligence) | `workflows/log_analysis` (Log Analysis) | `workflows/claims_adjustment` (Insurance Claims Adjustment) | `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
 **Multimodal:** Supports image input via `reference/unstructured-data-infrastructure.md#objectref-and-objectrefruntime-schema-reference` (ObjectRef). Pass a STRUCT input with `ObjectRef` fields to aggregate over images.
 
@@ -236,9 +236,9 @@ df = client.query(query).to_dataframe()
 print(df.iloc[0]['incident_analysis'])
 ```
 
-### 6. Specifying an endpoint
+### 6. Specifying an endpoint (`gemini-3.8-flash` & GA `gemini-4-neon`)
 
-Override the default model with a specific Gemini model endpoint such as `'gemini-3.8-flash'` (note: Gemini 3.x and 4.x models configure reasoning via `thinking_level` in `thinking_config`, whereas legacy Gemini 2.5 models used `thinking_budget`).
+Override the default model with any supported Gemini endpoint such as `'gemini-3.8-flash'` or GA **`'gemini-4-neon'`** (`2026-11-19`). Gemini 3.x and 4.x models configure reasoning via `thinking_level` (managed automatically by `AI.AGG`), whereas legacy Gemini 2.5 models used `thinking_budget`.
 
 ```python
 query = """
@@ -246,7 +246,7 @@ SELECT
   AI.AGG(
     review,
     'What do customers like and dislike? Be concise.',
-    endpoint => 'gemini-3.8-flash'
+    endpoint => 'gemini-4-neon'
   ) AS summary
 FROM UNNEST([
   'Fast delivery but the box was crushed.',
@@ -393,11 +393,15 @@ ORDER BY category, approach
 client.query(query).to_dataframe()
 ```
 
-### 11. Structured output with `output_schema`
+### 11. Structured output with `output_schema` (`NOT NULL` + `OPTIONS(description=...)`) & `gen_ai_stats`
 
-Specify `output_schema` to return a typed `STRUCT` conforming to your schema rather than a plain string. This enables direct SQL extraction of nested fields, arrays, and sub-structs without regex or JSON parsing:
+`output_schema` returns a typed `STRUCT` conforming directly to your SQL schema — and supports **`NOT NULL`** field constraints plus **`OPTIONS(description="...")`** annotations to guide the model on tone, length, and semantics.
+
+Below we run a grouped `AI.AGG` on **`gemini-4-neon`** with `NOT NULL OPTIONS(description=...)`, then inspect **`INFORMATION_SCHEMA.JOBS.gen_ai_stats`** to observe both `function_stats` (`num_processed_rows`) and `endpoint_stats` (`thoughts_token_count` — notice Gemini 4 emits reasoning tokens even on compact summaries!).
 
 ```python
+import time
+
 query = """
 WITH sample_data AS (
   SELECT *
@@ -412,13 +416,35 @@ SELECT
   author,
   AI.AGG(
     text,
-    'Summarize the topics this author discusses. Keep it concise.',
-    output_schema => 'topics ARRAY<STRUCT<name STRING, explanation STRING>>'
+    'Summarize the topics this author discusses and give a concise executive takeaway.',
+    endpoint => 'gemini-4-neon',
+    output_schema => '''
+      primary_theme STRING NOT NULL OPTIONS(description="Core technical focus in <= 6 words"),
+      executive_summary STRING NOT NULL OPTIONS(description="One-sentence synthesis across all rows"),
+      topics ARRAY<STRUCT<name STRING, explanation STRING>>
+    '''
   ) AS summary
 FROM sample_data
 GROUP BY author
 """
-client.query(query).to_dataframe()
+job = client.query(query, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+display(job.to_dataframe())
+
+# Inspect both function_stats (rows processed) and endpoint_stats (thoughts_token_count)
+time.sleep(2)
+stats_df = client.query(f'''
+SELECT
+  (SELECT AS STRUCT fs.function_name, fs.num_processed_rows FROM UNNEST(gen_ai_stats.function_stats) AS fs LIMIT 1).*,
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS output_tokens,
+  es.thoughts_token_count
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id = '{job.job_id}'
+  AND statement_type != 'SCRIPT'
+''').to_dataframe()
+display(stats_df)
 ```
 
 ### 12. Error tolerance with `max_error_ratio`

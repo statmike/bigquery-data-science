@@ -2,7 +2,7 @@
 
 > **Source:** [`bigquery-ml/reference/model-free-functions.md#mlcorrelation`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ml/reference/model-free-functions.md#mlcorrelation)
 
-- **Description:** Computes the correlation between one target column and one or more numeric correlation columns, optionally sliced by dimension columns. Three methods: `PEARSON`, `SPEARMAN`, `KENDALL`. With `dimension_cols`, the output is a full `GROUP BY CUBE` over those dimensions. **Preview.**
+- **Description:** Computes the correlation between one target column and one or more numeric correlation columns, optionally sliced by dimension columns. Three methods: `PEARSON`, `SPEARMAN`, `KENDALL`. With `dimension_cols`, the output is a full `GROUP BY CUBE` over those dimensions. **GA** (promoted `2026-11-24`).
 - **Use cases:**
   - Rank candidate features against a target before feature selection.
   - Detect **Simpson's-paradox-shaped** structure: the whole-table coefficient versus the same coefficient inside every segment, in one query.
@@ -53,7 +53,6 @@ ML.CORRELATION(
 - Run [`ML.DESCRIBE_DATA`](mldescribe_data.md) first — it tells you the `NULL` rates that make `segment_size` misleading, and catches placeholder-encoded nulls before they become a segment.
 
 **Limitations:**
-- **Preview.**
 - **`SPEARMAN` is not the textbook Spearman.** BigQuery computes it as `CORR()` over SQL `RANK()` — **competition (min) ranks**, where every tied observation gets the smallest rank in its group. SciPy, R, and pandas' default use **mid-ranks** (the average of the ranks the tie spans). On tied data the two disagree in the second decimal place: on `census_adult_income`, `education_num` vs `hours_per_week` reads `0.172612` from `ML.CORRELATION` and `0.167215` from `scipy.stats.spearmanr`. Reproduce BigQuery's number with `pandas.Series.rank(method='min')` or a pure-SQL `CORR()` over `RANK()`; on tie-free data all conventions agree. Not documented.
 - **`KENDALL` *is* tie-corrected — it is tau-b.** So within one function, Kendall corrects for ties and Spearman does not. Matched against `scipy.stats.kendalltau(variant='b')` to floating-point noise; `variant='c'` does not match.
 - **`KENDALL` is O(n²) and the constant is not small.** Measured on a synthetic table with the cache off, every doubling of rows multiplies slot time several-fold and the fitted exponent lands near 2, while `PEARSON` and `SPEARMAN` show no size dependence at all across the same range and return a million rows in about a second. A `KENDALL` on 100,000 rows of that shape did not finish inside 12 minutes. Sample or segment before using it.

@@ -2,7 +2,7 @@
 -- =============================================================
 -- Two model-free table-valued functions, in the order you use them.
 -- ML.DESCRIBE_DATA (GA) profiles every column of a relation: counts, nulls,
--- min/max, quantiles, top values. ML.CORRELATION (Preview) measures which
+-- min/max, quantiles, top values. ML.CORRELATION (GA as of 2026-11-24) measures which
 -- numeric columns move with a target column -- Pearson, Spearman, or Kendall
 -- -- optionally sliced by every combination of the dimensions you name.
 -- Neither trains a model, neither needs a connection, neither creates an

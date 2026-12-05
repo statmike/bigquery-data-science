@@ -32,8 +32,8 @@ AI.CLASSIFY(
 | `CONNECTION` | STRING | Optional | Connection to use, format: `[PROJECT_ID].LOCATION.CONNECTION_ID`. |
 | `ENDPOINT` | STRING | Optional | Vertex AI endpoint (e.g., `'gemini-3.8-flash'` or `'gemini-4-argon'`; defaults to `'gemini-3.5-flash-lite'` / cost-quality auto-selection when omitted). If not specified, BigQuery dynamically chooses a model. |
 | `OUTPUT_MODE` | STRING | Optional | `'single'` or `'multi'`. Changes return type to ARRAY\<STRING\>. |
-| `EMBEDDINGS` | (Preview) | Optional | Embeddings for optimized mode, same as AI.IF. |
-| `OPTIMIZATION_MODE` | STRING | Optional (Preview) | `MINIMIZE_COST` or `MAXIMIZE_QUALITY`. Same as AI.IF. Note: `output_mode => 'multi'` is NOT supported in optimized mode. |
+| `EMBEDDINGS` | `ARRAY<FLOAT64>` (or mapping array) | Optional (**GA**) | Embeddings for optimized mode, same as `AI.IF`. |
+| `OPTIMIZATION_MODE` | STRING | Optional (**GA**) | `MINIMIZE_COST` or `MAXIMIZE_QUALITY`. Promoted to **GA** (`2026-11-17`) — **now supports `output_mode => 'multi'`** as well as single-label classification. Inspect quality/savings in Job Information and `gen_ai_stats.function_stats[].cost_optimization_stats`. Enforces an automatic F1 quality gate and refuses distillation if categories fall below threshold. |
 | `MAX_ERROR_RATIO` | FLOAT64 | Optional | Range 0.0–1.0, default 1.0. Not supported when `optimization_mode` is `MINIMIZE_COST`. |
 
 **Categories from a table column (using DECLARE):**
@@ -62,7 +62,7 @@ FROM `bigquery-public-data.bbc_news.fulltext`;
 - Use `output_mode => 'multi'` when items may belong to multiple categories.
 - Materialize `AI.CLASSIFY` predictions once to a table and score them against ground-truth labels with model-free [`ML.METRICS`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ml/reference/model-free-functions.md#mlmetrics) to compute deterministic `precision`, `recall`, `accuracy`, and `f1_score` (overall or per segment via `segment_by_cols`) at zero additional token cost.
 
-**Limitations:** Returns `NULL` on error. Categories must be string literals in the array (unless using a `DECLARE` variable). No model parameter control. `output_mode => 'multi'` is not supported in optimized mode. Optimized mode (`embeddings` / `optimization_mode`, Preview) requires ~3,000 rows minimum; only string columns are supported for multi-column inputs.
+**Limitations:** Returns `NULL` on error. Categories must be string literals in the array (unless using a `DECLARE` variable). No model parameter control. Optimized mode (`embeddings` / `optimization_mode`, **GA** `2026-11-17`, supporting both single-label and `output_mode => 'multi'`) requires ~3,000 rows minimum, rejects `max_error_ratio` with `MINIMIZE_COST`, and supports string columns only for multi-column inputs.
 
 **Locations:** All regions supporting Gemini models, plus US and EU multi-regions.
 

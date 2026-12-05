@@ -90,7 +90,7 @@ A `trial_id` column is prepended for hyperparameter-tuned models.
 |---|---|---|
 | A trained model and an eval set | [`ML.EVALUATE`](model-lifecycle-functions.md#mlevaluate) | The table above, including `log_loss` and `roc_auc` |
 | Two columns: actual and predicted (no model) | [`ML.METRICS`](model-free-functions.md#mlmetrics) | The regression six, or `precision`/`recall`/`accuracy`/`f1_score`. No `log_loss`, no `roc_auc`. Also the deterministic, zero-token-cost way to score materialized [`AI.PREDICT`](../../bigquery-ai/reference/predictive-ai.md#aipredict) or [`AI.CLASSIFY`](../../bigquery-ai/reference/managed-functions.md#aiclassify) predictions across multiple queries |
-| Raw data and no model at all | [`AI.EVALUATE`](../../bigquery-ai/reference/predictive-ai.md#aievaluate) | Same names as `ML.METRICS`, but runs a fresh TabFM/TimesFM inference pass on every call (non-deterministic on TabFM and billed per run) |
+| Raw data and no model at all | [`AI.EVALUATE`](../../bigquery-ai/reference/predictive-ai.md#aievaluate) | Same names as `ML.METRICS`, but runs a fresh TabFM/TimesFM inference pass on every call (TimesFM is non-deterministic across runs; TabFM 1.1 is bit-identical across repeated runs, but each call incurs per-run token billing and stays unpinned across future silent model upgrades — materialize `AI.PREDICT` once and score with `ML.METRICS` when reusing predictions) |
 
 > For `ML.METRICS` and `AI.EVALUATE` alike, `precision`/`recall`/`f1_score` on a **`BOOL`** label describe the positive (`TRUE`) class alone, while the **`STRING`** rendering of the same values is macro-averaged across classes. `accuracy` is identical either way. Measured on one table: precision `0.5238` versus `0.7497`.
 
@@ -142,7 +142,7 @@ A `trial_id` column is prepended for hyperparameter-tuned models.
 | You want to know | Function | Notes |
 |---|---|---|
 | What is in this table — types, nulls, ranges, quantiles, top values | [`ML.DESCRIBE_DATA`](model-free-functions.md#mldescribe_data) | One relation, one row per column. `top_k` defaults to **1** and `num_quantiles` to **2**; both are usually too low. Quantiles are `APPROX_QUANTILES` and **not stable across runs**. |
-| What moves with my target, across many candidate features at once | [`ML.CORRELATION`](model-free-functions.md#mlcorrelation) | One target against many numeric columns, plus `dimension_cols` for per-segment coefficients in the same query. **Preview.** |
+| What moves with my target, across many candidate features at once | [`ML.CORRELATION`](model-free-functions.md#mlcorrelation) | One target against many numeric columns, plus `dimension_cols` for per-segment coefficients in the same query. **GA** (promoted `2026-11-24`). |
 | The correlation of exactly one pair | `CORR()` | Same number as `ML.CORRELATION`'s `PEARSON` (to ~15 significant digits). Reach for the function when you want many columns, many segments, or a rank method. |
 | Whether two datasets have drifted apart | [`ML.VALIDATE_DATA_DRIFT`](model-management-monitoring.md#mlvalidate_data_drift) | Two relations. Categorical metrics are statistics of the data; the numeric metric is a divergence over two fixed-size histograms — read it next to the two ranges. |
 | Whether serving data has drifted from what a model was trained on | [`ML.VALIDATE_DATA_SKEW`](model-management-monitoring.md#mlvalidate_data_skew) | One relation plus a model's stored training statistics — no copy of the training data needed. |

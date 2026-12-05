@@ -47,7 +47,7 @@ Two model families sit behind this section:
 - **TimesFM** -- a time series foundation model, used by `AI.FORECAST`, `AI.DETECT_ANOMALIES`, and `AI.EVALUATE`. These three share a common parameter pattern (`data_col`, `timestamp_col`, `id_cols`) and the same model versions.
 - **TabFM** -- a tabular foundation model, used by `AI.PREDICT` and by `AI.EVALUATE`'s second syntax. TabFM does zero-shot regression and classification by in-context learning: you hand it a training table and a prediction table in the same call, and it never persists a model.
 
-> **Cross-links (owned by `../bigquery-ml/`, not duplicated here):** model-free time-series description --- [`ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`](../../bigquery-ml/RESOURCES.md) (Preview 2026-08-20), built in [`../bigquery-ml/functions/time_series/`](../../bigquery-ml/functions/time_series/). These need no `CREATE MODEL` *and* no foundation model: they decompose a series into trend and seasonal components and locate sustained structural shifts. Reach for them when the question is *what has this series been doing* rather than *what will it do next*. The trainable statistical alternative to `AI.FORECAST` is [`ARIMA_PLUS`/`ARIMA_PLUS_XREG`](../../bigquery-ml/RESOURCES.md).
+> **Cross-links (owned by `../bigquery-ml/`, not duplicated here):** model-free time-series description --- [`ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`](../../bigquery-ml/RESOURCES.md) (**GA** `2026-11-24`), built in [`../bigquery-ml/functions/time_series/`](../../bigquery-ml/functions/time_series/). These need no `CREATE MODEL` *and* no foundation model: they decompose a series into trend and seasonal components and locate sustained structural shifts. Reach for them when the question is *what has this series been doing* rather than *what will it do next*. The trainable statistical alternative to `AI.FORECAST` is [`ARIMA_PLUS`/`ARIMA_PLUS_XREG`](../../bigquery-ml/RESOURCES.md).
 >
 > **Anomaly vs. change point** --- `AI.DETECT_ANOMALIES` flags individual points that deviate from a TimesFM forecast baseline; `ML.DETECT_CHANGE_POINTS` finds windows where the level shifted *and stayed shifted*, with no model and no baseline. A spike that returns to normal the next day is an anomaly and not a change point; a permanent step up in volume is a change point that may never register as an anomaly. Measured on one shared series: 79 row-level anomalies against 2 change windows, zero overlap.
 
@@ -62,14 +62,14 @@ Two model families sit behind this section:
 | **Status** | GA (multivariate forecasting and the TimesFM 3.0 model are Preview) | GA (TimesFM 3.0 option Preview) | Preview | GA (TabFM branch Preview; TimesFM 3.0 option Preview) |
 | **Model family** | TimesFM | TimesFM | TabFM | TimesFM or TabFM |
 | **Purpose** | Forecast future values | Detect anomalies | Predict a label for unlabeled rows | Evaluate a forecast or a prediction |
-| **Input data sources** | 1 (history) | 2 (history + target) | 2 (training + prediction) | 2 (history + actuals, or training + prediction) |
-| **Supported Models** | TimesFM 2.5 (default), TimesFM 3.0 (Preview; required for multivariate) | TimesFM 2.5 (default), TimesFM 3.0 (Preview) | TabFM (not selectable) | TimesFM 2.5 (default), TimesFM 3.0 (Preview); TabFM on the prediction branch |
+| **Input data sources** | 1 (history) | 1 (single-table `target_last_n_points` / `target_start_timestamp`) or 2 (history + target) | 2 (training + prediction) | 2 (history + actuals, or training + prediction) |
+| **Supported Models** | TimesFM 2.5 (default), TimesFM 3.0 (Preview; required for multivariate) | TimesFM 2.5 (default), TimesFM 3.0 (Preview) | TabFM 1.1 (default since `2026-11-23`; not selectable) | TimesFM 2.5 (default), TimesFM 3.0 (Preview); TabFM 1.1 on the prediction branch |
 | **Default Horizon** | 10 | N/A | N/A | 1024 |
 | **Min Data Points** | 3 | 3 | Not specified | 3 |
-| **Max Data Points** | 15,360 (2.5) / 2,048 (3.0) | 1,024 (most recent) | See AI.PREDICT limitations | Not specified |
-| **Context Window** | Yes (2.5: smallest covering window; 3.0: maximum, 2,048) | Yes (same rule) | N/A | Yes (same rule) |
+| **Max Data Points** | 15,360 (2.5) / 2,048 (3.0) | 10,000 target pts (2.5) / 2,048 (3.0) | 80,000 sampled train rows · 128 features (TabFM 1.1) | Same limits per branch |
+| **Context Window** | Yes (auto-selects smallest covering bucket on both 2.5 and 3.0, up to 15,360 / 2,048) | Yes (same rule) | N/A | Yes (same rule) |
 
-> **Two model versions, one default -- pin it.** All three TimesFM functions -- `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` -- default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). Confirmed against live queries with the query cache off, one variant per job: an unpinned call returns values identical to `model => 'TimesFM 2.5'` on all three functions. The default has moved before and nothing announces it when it does, so an unpinned query silently changes behavior -- pin `model` explicitly. **TimesFM 3.0 moves to token-based pricing on 2026-12-01** (tokens consumed by the model, plus slots or bytes for the rest of the query); until then it bills like 2.5.
+> **Two model versions, one default -- pin it.** All three TimesFM functions -- `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` -- default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). Confirmed live `2026-12-01` via both values and `INFORMATION_SCHEMA.JOBS.gen_ai_stats.endpoint_stats[].endpoint`: an unpinned call still runs `'TimesFM 2.5'` on all three functions. Pin `model` explicitly so a future default move cannot silently shift accuracy or billing. **TimesFM 3.0 moves to token-based pricing as early as `2026-12-01`** (public target enforcement date: `$0.05` / 1M input tokens, `$0.20` / 1M output tokens, plus BigQuery compute; `gen_ai_stats` already logs `endpoint = 'TimesFM 3.0'` with token detail arrays ready to populate once metering activates). When `context_window` is omitted, both `2.5` and `3.0` auto-select the smallest supported grid bucket `>=` historical length (capped at `15,360` / `2,048`), so passing an explicit `context_window` lowers input tokens only when capping a longer history (`historical_points > context_window`).
 
 > **Pinning `model` does not make `AI.EVALUATE` or `AI.DETECT_ANOMALIES` reproducible.** These two return a different answer on a minority of runs even with `model` **and** `context_window` pinned, the query cache off, and a deterministic input. Measured on a synthetic 335-point series forecast 31 points ahead: 2 of 16 `AI.EVALUATE` runs returned a `mean_absolute_error` of `0.5913808905590097` where the other 14 returned `0.8652198481135486` -- a ~32% swing in the headline metric at roughly 1 in 8. The **majority value is the correct one**: MAE computed by hand from `AI.FORECAST` output over the same history and horizon equals `0.8652198481135486` to the last digit. `AI.DETECT_ANOMALIES` behaves the same way. `AI.FORECAST` is the steadier function but not immune: 10 pinned `TimesFM 2.5` runs on one synthetic series, cache off, returned 2 distinct forecast vectors (9 + 1) differing in the third significant figure; 10 `TimesFM 3.0` runs returned 2 (7 + 3) that differ only from the seventh significant figure -- floating-point noise rather than a different answer. Not explained by the context window (every legal value was swept), by horizon truncation, or by version mixing -- it occurs on every version tested. The mechanism is not known and is not guessed at here.
 >
@@ -144,7 +144,7 @@ FROM AI.FORECAST(
 | Model | Supported Context Window Lengths | Default when unspecified |
 |-------|----------------------------------|--------------------------|
 | TimesFM 2.5 | 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 | The smallest window covering the input data |
-| TimesFM 3.0 | `n * 32` for `n` in [2, 64] -- i.e. 64 to 2048 | The maximum, 2048; older points are ignored |
+| TimesFM 3.0 | `n * 32` for `n` in [2, 64] -- i.e. 64 to 2048 | Smallest `n * 32` bucket `>=` historical length, capped at 2,048 (older points ignored). *(Note: the public `AI.FORECAST` reference prose currently states a 2,048 default, while the sizing table directly beneath it maps `(1, 64] -> 64`, `(65, 128] -> 128`, etc. for both 2.5 and 3.0.)* |
 
 Measured: 2.5 rejects a value off its grid (`96` fails); 3.0 rejects a value above 2048 but accepts one that is not a multiple of 32 (`100` runs), so stay on the documented grid if you want to know what the model saw.
 
@@ -186,13 +186,13 @@ Measured: 2.5 rejects a value off its grid (`96` fails); 3.0 rejects a value abo
 
 **Supported models:** TimesFM 2.5 (default), TimesFM 3.0 (Preview). Multivariate forecasting requires TimesFM 3.0.
 
-**Best practices:** Set `output_historical_time_series` to TRUE to compare historical values with forecasted values. Minimum 3 data points required. With future covariates, supply one input row per future timestamp with the targets NULL and the covariates populated -- the forecast cannot run past the rows you give it.
+**Best practices:** Set `output_historical_time_series` to TRUE to compare historical values with forecasted values. Minimum 3 data points required. With future covariates, supply one input row per future timestamp with the targets NULL and the covariates populated -- the forecast cannot run past the rows you give it. To **backtest a multivariate / covariate-aware `TimesFM 3.0` forecast** (since `AI.EVALUATE` has no covariate arguments), hold out the last `H` dates by masking `IF(date > cutoff, NULL, target)` while keeping `future_covariate_cols` populated, run `AI.FORECAST`, join forecasts back to the unmasked actuals, and score deterministically via [`ML.METRICS(..., task_type => 'regression')`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics).
 
-**Limitations:** TimesFM 2.5 max context: 15,360 data points; TimesFM 3.0 max context: 2,048 data points and max horizon 1,024. Additional data points beyond the max are ignored. Minimum 3 data points. Covariates require the `target_cols` form -- `data_col` plus a covariate argument is rejected. `AI.EVALUATE` has no multivariate branch, so a multivariate forecast is scored one target at a time.
+**Limitations:** TimesFM 2.5 max context: 15,360 data points; TimesFM 3.0 max context: 2,048 data points and max horizon 1,024. Additional data points beyond the max are ignored. Minimum 3 data points. Covariates require the `target_cols` form -- `data_col` plus a covariate argument is rejected. `AI.EVALUATE` has no multivariate/covariate branch — use `NULL`-masked holdout backtesting with `ML.METRICS` instead.
 
 **Locations:** All supported BigQuery ML locations.
 
-**Provisioned throughput:** Not specified. Billed at the evaluation, inspection, and prediction rate (BigQuery ML on-demand pricing). TimesFM 3.0 moves to token-based pricing on **2026-12-01**; the pricing page publishes the formula (each data point is one token): `input tokens = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)` and `output tokens = S * H * (N_target + N_past_cov)` -- `S` series, `L` context length, `H` horizon, `N_*` the target / past-covariate / future-covariate column counts -- at $0.05 / mtok input and $0.20 / mtok output. Note that 3.0's default context is the full 2,048 points, so an unspecified `context_window` also maximizes `L`.
+**Provisioned throughput & Pricing:** TimesFM 2.5 bills at BigQuery ML on-demand evaluation/prediction compute rates. **TimesFM 3.0 moves to token-based pricing as early as `2026-12-01`** (public target enforcement date): each data point counts as one token (`input tokens = S * (L * (N_target + N_past_cov) + (L + H) * N_fut_cov)`, `output tokens = S * H * (N_target + N_past_cov)`) at **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens** plus standard BigQuery compute. Because omitting `context_window` auto-selects the smallest covering `n * 32` bucket `>=` historical length (capped at `2,048`), passing an explicit `context_window` (e.g., `192` or `384`) **reduces input tokens only when capping a longer history** (`historical_points > context_window` — e.g., ~45% fewer tokens when capping a 352-day table to 192, and up to ~10x fewer on multi-year/hourly histories `>= 2,048` points); on shorter series (`N <= target_window`), omitting it already fits the smallest covering bucket. Note: `INFORMATION_SCHEMA.JOBS.gen_ai_stats.endpoint_stats[].endpoint` already logs `"TimesFM 2.5"` / `"TimesFM 3.0"` on TimesFM jobs with token detail arrays (`[]`) ready to populate once token metering activates.
 
 **BigFrames API:** `bigframes.bigquery.ai.forecast(df, data_col=..., timestamp_col=...)` — Wraps `AI.FORECAST` SQL directly. No model object needed. Supports `id_cols`, `horizon`, `confidence_level`, `context_window`, and `model` parameters. Note: `bigframes.ml.forecasting.ARIMAPlus` is a different model (`ARIMA_PLUS`, not TimesFM).
 
@@ -206,14 +206,16 @@ Measured: 2.5 rejects a value off its grid (`96` fails); 3.0 rejects a value abo
 - [documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-detect-anomalies)
 - **Type:** Table-valued function -- GA
 
-**Syntax:**
+**Syntax (two-table or single-table split):**
 ```sql
 SELECT *
 FROM AI.DETECT_ANOMALIES(
   { TABLE HISTORY_TABLE | (HISTORY_QUERY_STATEMENT) },
-  { TABLE TARGET_TABLE | (TARGET_QUERY_STATEMENT) },
+  [ { TABLE TARGET_TABLE | (TARGET_QUERY_STATEMENT) }, ]
   data_col => 'DATA_COL',
   timestamp_col => 'TIMESTAMP_COL'
+  [, target_last_n_points => TARGET_LAST_N_POINTS]
+  [, target_start_timestamp => TARGET_START_TIMESTAMP]
   [, model => 'MODEL']
   [, id_cols => ID_COLS]
   [, anomaly_prob_threshold => ANOMALY_PROB_THRESHOLD]
@@ -225,10 +227,12 @@ FROM AI.DETECT_ANOMALIES(
 
 | Parameter | Type | Required | Default | Range | Description |
 |-----------|------|----------|---------|-------|-------------|
-| `HISTORY_TABLE` / `HISTORY_QUERY_STATEMENT` | Table/Query | Required | -- | -- | Historical data used to generate a forecast baseline |
-| `TARGET_TABLE` / `TARGET_QUERY_STATEMENT` | Table/Query | Required | -- | -- | Data in which to detect anomalies. Schema must match historical data. |
+| `HISTORY_TABLE` / `HISTORY_QUERY_STATEMENT` | Table/Query | Required | -- | -- | Historical data used to generate a forecast baseline (or the combined table when omitting `TARGET_TABLE` and passing `target_last_n_points` or `target_start_timestamp`). |
+| `TARGET_TABLE` / `TARGET_QUERY_STATEMENT` | Table/Query | Optional | -- | -- | Data in which to detect anomalies. Schema must match historical data. Omit for single-table mode (mutually exclusive with `target_last_n_points` / `target_start_timestamp`). |
 | `data_col` | STRING | Required | -- | -- | Data column name. Must be INT64, NUMERIC, BIGNUMERIC, or FLOAT64. |
 | `timestamp_col` | STRING | Required | -- | -- | Timestamp column name. Must be TIMESTAMP, DATE, or DATETIME. |
+| `target_last_n_points` | INT64 | Single-table only | -- | `[1, 10000]` (2.5); `[1, 2048]` (3.0) | Evaluates the most recent `N` points per series as target and uses all prior points as history. Mutually exclusive with `TARGET_TABLE` and `target_start_timestamp`. |
+| `target_start_timestamp` | TIMESTAMP / expression | Single-table only | -- | -- | Cutoff timestamp (supports rolling expressions like `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)`): points `< cutoff` are history, points `>= cutoff` are target. Mutually exclusive with `TARGET_TABLE` and `target_last_n_points`. |
 | `model` | STRING | Optional | `'TimesFM 2.5'` | -- | `'TimesFM 2.5'` or `'TimesFM 3.0'` (Preview). |
 | `id_cols` | ARRAY\<STRING\> | Optional | -- | -- | ID columns identifying unique time series |
 | `anomaly_prob_threshold` | FLOAT64 | Optional | 0.95 | [0, 1) | Threshold for anomaly detection. A target value is anomalous if its anomaly probability exceeds this threshold. |
@@ -249,7 +253,7 @@ FROM AI.DETECT_ANOMALIES(
 
 **Supported models:** TimesFM 2.5 (default), TimesFM 3.0 (Preview).
 
-**Best practices:** Historical and target data schemas must match. Use `id_cols` to break anomalies down by dimensions.
+**Best practices:** Prefer the single-table split (`target_last_n_points => N` or `target_start_timestamp => TIMESTAMP_SUB(...)`) for rolling production monitors to avoid duplicating input scans. Pin `model` explicitly (`'TimesFM 2.5'` or `'TimesFM 3.0'`). **Guardrail — `STDDEV_POP` flatline quarantine (verified live `2026-12-01`):** A completely flat historical series (e.g., constant `100.0`) does **not** error (`ai_detect_anomalies_status IS NULL`) — on `TimesFM 2.5` its prediction interval silently collapses to `[100.0, 100.0]` (`is_anomaly = FALSE, prob = 0.0`; on `3.0`, `[99.999988, 100.000012]`), so a permanently stuck sensor disappears silently while a newly frozen series trips `prob = 1.0`. Quarantine both permanently flat (`STDDEV_POP(val) = 0`) and recently frozen rolling windows (`STDDEV_POP(val) OVER (PARTITION BY id ORDER BY ts ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) = 0`) in SQL *before* calling `AI.DETECT_ANOMALIES`.
 
 **Limitations:** **Not reproducible run to run, and pinning `model` does not fix it** -- a minority of runs return a different anomaly set and different baselines even with `model` and `context_window` pinned and the query cache off, the same behavior measured in detail on `AI.EVALUATE`. Materialize the result once rather than re-running the function; see the reproducibility note at the top of this section. Only the most recent 1,024 time points are evaluated (contact bqml-feedback@google.com for more). Minimum 3 data points required.
 
@@ -301,31 +305,30 @@ The `label` subfield of `predicted_<label>_probs` is typed `STRING` even when th
 
 > **Doc bug.** The reference page states that AI.PREDICT "returns the columns from the training table or query result". Both of Google's own worked examples contradict this -- the returned rows are the *prediction* rows. Trust the behavior, not the sentence.
 
-**Supported models:** TabFM only. Not selectable -- there is no `model` argument and no version pinning.
+**Supported models:** **TabFM 1.1** (default since `2026-11-23`, Preview; replaces TabFM 1.0). Not selectable — there is no `model` argument and no version pinning.
 
-**Best practices:** Keep the feature set tight; the 50-column cap is a hard limit, not a guideline. Split train/predict deterministically (e.g. `FARM_FINGERPRINT`) so that the same rows train and predict on every run -- note this pins the *split* only; the predictions themselves are not reproducible (see Limitations). To evaluate TabFM reproducibly without paying for a second ensemble inference pass, materialize `AI.PREDICT` output once to a table and score the persisted predictions with model-free [`ML.METRICS`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics) (computing deterministic `precision`, `recall`, `accuracy`, `f1_score` or the 6 regression metrics overall, per slice via `segment_by_cols`, or at custom probability thresholds by thresholding `predicted_<label>_probs` into a `BOOL` column in SQL). Use `AI.PREDICT` as a zero-DDL baseline: if a trained `CREATE MODEL` beats it materially, the training cost is justified; if not, you have saved a model lifecycle.
+**Best practices:** Keep the feature set within the `128`-column hard limit (expanded from `50` in TabFM 1.1). Split train/predict deterministically (e.g., `FARM_FINGERPRINT`) so the same rows train and predict on every run. To evaluate TabFM without paying for a second token-billed inference pass—and to insulate metrics from future silent model version updates—materialize `AI.PREDICT` output once to a table and score the persisted predictions with model-free [`ML.METRICS`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics) (computing deterministic `precision`, `recall`, `accuracy`, `f1_score` or the 6 regression metrics overall, per slice via `segment_by_cols`, or at custom probability thresholds). Use `AI.PREDICT` as a zero-DDL baseline: if a trained `CREATE MODEL` beats it materially, the training cost is justified; if not, you have saved a model lifecycle.
 
-**Limitations:**
-- **Output is not deterministic.** Repeating a byte-identical `AI.PREDICT` call over the same `FARM_FINGERPRINT` split returns slightly different predictions -- consistent with the model averaging shuffled ensemble passes (`n_ensembles`, whose value Google does not document). Demonstrated by `functions/ai_predict/ai_predict.ipynb` cells 25 and 28, whose top-5 multisets differ (`5760` vs `5728` in one slot) despite identical SQL and an `ORDER BY value DESC LIMIT 5`, so tie-breaking cannot explain it. The `workflows/tabular_prediction/` notebook shows the downstream consequence: `AI.EVALUATE` scores its *own* fresh TabFM predictions rather than the rows you materialized, so the two disagree (measured across four runs: regression MAE 236.52 / 236.35 / 235.84, classification accuracy 0.9468 / 0.9362 / 0.9468 -- regression drift well under 1%, classification drift about 1pp, or 2 rows in 94). **Materialize results once and score them with [`ML.METRICS`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics); do not re-run the prediction to reproduce a number.** Drift appears to be input-dependent -- `workflows/data_enrichment/` reproduced exactly across two runs on a 6-row prediction relation -- so absence of drift on a small input is not evidence of determinism.
-- **50 feature columns** maximum (documented; was 20 until October 2026 — measured 2026-10-12: 50 runs, 51 fails with *The number of features 51 exceeds the maximum allowed number of features 50*). Escalation path is emailing bqml-feedback@google.com.
-- **10 classification categories** maximum (documented).
-- **Practical row ceiling, undocumented but observed:** a call with 10,000 training rows fails with `Resources exceeded ... allotted memory`; 8,000 rows succeeds. Budget for roughly 5,000 training rows on on-demand slots. Re-checked 2026-09-15: the two caps above are on **columns and classes**, not rows — the page still documents no row limit, so this remains an observation of ours rather than a published figure.
-- **Latency is flat and high:** 30--95 seconds per call regardless of input size. A notebook with several AI.PREDICT calls takes minutes, not seconds.
-- Max prediction rows, max input size, timeouts, concurrency, NULL handling, categorical encoding, and the `n_ensembles` value are all **undocumented**. AI.PREDICT does not appear in any table on the BigQuery quotas page.
-- Whether these limits also bind `AI.EVALUATE`'s TabFM branch is undocumented, though it runs the same model.
+**Limitations (re-verified on TabFM 1.1, `2026-12-01`):**
+- **Determinism improved dramatically in TabFM 1.1 (still materialize for cost & version stability):** Whereas TabFM 1.0 drifted slightly across repeated uncached calls (~1% on regression/classification), repeated uncached `AI.PREDICT` runs on **TabFM 1.1** (`2026-12-01`) returned **bit-identical predictions** across 3 consecutive regression runs (`0` rows moved) and 2 classification runs (`6`-decimal exact match on `predicted_species_probs`). However, because `AI.PREDICT` has no version-pinning argument and bills TabFM tokens per call, **still materialize results once and score them with [`ML.METRICS`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics)** rather than re-running `AI.EVALUATE`.
+- **`128` feature columns** maximum (expanded from `50` in TabFM 1.1 on `2026-11-23`; verified live `2026-12-01`: `128` features run in `1.06s`, `129` fails at query analysis time with *The number of features 129 exceeds the maximum allowed number of features 128.*).
+- **`10` classification categories** maximum (documented; checked at runtime).
+- **`80,000` sampled training rows** maximum (expanded from the old `10,000`-row OOM ceiling in TabFM 1.1 on `2026-11-23`; verified live `2026-12-01` running `15,000` training rows × `60` features in **`1.67s`**). Can score millions of prediction rows in a single BigQuery job.
+- **Interactive ~1–2s latency (up to 50× faster than TabFM 1.0):** Measured live `2026-12-01`: `0.97s`–`1.43s` on penguins (down from `30–95s` on TabFM 1.0), and `1.67s` on `15,000 × 60` `AI.EVALUATE`.
+- Concurrency, timeouts, and internal NULL imputation remain undocumented; `AI.PREDICT` does not appear in the standard BigQuery quotas table.
 
-**Locations:** Not stated on the AI.PREDICT page. The AI.EVALUATE page says TabFM is available in all supported BigQuery ML locations (non-remote models), plus the US and EU multi-regions.
+**Locations:** Available in all supported BigQuery ML locations (non-remote models), plus the US and EU multi-regions.
 
-**Pricing:** Standard BigQuery slot / bytes-processed pricing prior to token-based billing, then TabFM token billing plus slots/bytes for the non-inference parts of the query. **Effective-date doc discrepancy (re-checked 2026-11-02):** the BigQuery ML pricing page states token-based TabFM billing takes effect on **2026-11-17** (`November 17, 2026`), whereas the `AI.PREDICT` syntax reference page still prints stale **2026-10-30** (`10/30/2026`).
+**Pricing (active since `2026-11-17`):** TabFM token-based billing is **active** (effective `2026-11-17`) alongside standard BigQuery compute (slots or bytes processed) for non-inference parts of the query:
 
 ```
 Input tokens  = (train_rows * columns + predict_rows * (columns - 1)) * n_ensembles
 Output tokens = predict_rows * n_ensembles
 ```
 
-at $0.05 / mtok input and $0.20 / mtok output. Note that `n_ensembles` -- the number of shuffled passes the model averages -- is a multiplier on your bill that Google does not document the value of.
+at **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens**. Exact billed tokens are now directly observable per job in `region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats.endpoint_stats[]` under **`endpoint = 'TabFM-1.1'`** (verified live `2026-12-01`: on 250 train × 7 cols + 30 predict × 6 cols = `1,930` per-pass input tokens, `gen_ai_stats` logged `7,720` prompt tokens and `120` candidate tokens — empirically revealing **`n_ensembles = 4`** on TabFM 1.1).
 
-> **A `COUNT(*)` over `AI.PREDICT` does not run the model.** Measured 2026-10-12: `SELECT COUNT(*) FROM AI.PREDICT(...)` returned in under 2 seconds with the right row count, while the same call selecting `predicted_<label>` took the usual 45-50 seconds -- the planner prunes the inference when no predicted column is referenced. Two consequences: a row-count smoke test proves nothing about whether the call *works* (the 10-class cap, for one, is only enforced once inference runs), and a probe that references a predicted column is what you need to see an error or pay for a prediction.
+> **A `COUNT(*)` over `AI.PREDICT` still prunes inference.** Re-verified live on TabFM 1.1 (`2026-12-01`): `SELECT COUNT(*) FROM AI.PREDICT(...)` returned in **`0.54s`** without invoking inference (the planner prunes model execution when no `predicted_*` column is referenced). Always project a `predicted_*` column when smoke-testing limits or verifying execution.
 
 **Provisioned throughput:** Not specified.
 
@@ -437,7 +440,7 @@ The TabFM branch accepts no `model`, `horizon`, `id_cols`, `context_window`, `da
 
 **Best practices:** For forecasting, split data into historical (for forecasting) and actual (for comparison) portions using date-based filtering, and use `id_cols` to evaluate across multiple time series. For prediction, pass AI.EVALUATE exactly the same training and holdout inputs you passed AI.PREDICT -- the pair is only meaningful if the split matches.
 
-**Limitations:** **Not reproducible run to run on either branch, and pinning `model` does not fix it** -- a minority of runs (measured at 2 of 16, with `model` and `context_window` both pinned and the query cache off) return a materially different metric, a ~32% swing in `mean_absolute_error` in the measured case. The majority value is the correct one, verified by recomputing MAE from `AI.FORECAST` output. See the reproducibility note at the top of this section for the full measurement and the workaround. Minimum 3 data points required on the forecast branch. Default horizon is 1,024 (unlike AI.FORECAST which defaults to 10). TimesFM silently ignores data points beyond the max context (15,360 for 2.5, 2,048 for 3.0). On the TabFM branch, AI.PREDICT's documented caps -- **50 feature columns** and **10 classification categories** -- apply to the same model, though the AI.EVALUATE page has no Limitations section and does not restate them.
+**Limitations:** **Reproducibility differs by branch.** On the **TimesFM branch**, results are not reproducible run to run, and pinning `model` does not fix it -- a minority of runs (~1 in 8, measured at 2 of 16 with `model` and `context_window` both pinned and the query cache off) return a materially different metric, a ~32% swing in `mean_absolute_error` in the measured case. The majority value is the correct one, verified by recomputing MAE from `AI.FORECAST` output; see the reproducibility note at the top of this section for the full measurement and workaround. Minimum 3 data points required on the forecast branch. Default horizon is 1,024 (unlike `AI.FORECAST`, which defaults to 10). TimesFM silently ignores data points beyond the max context (15,360 for 2.5, 2,048 for 3.0). On the **TabFM 1.1 branch**, repeated uncached runs are bit-identical, though you should still materialize `AI.PREDICT` output once and score it with [`ML.METRICS`](../../bigquery-ml/reference/model-free-functions.md#mlmetrics) to avoid paying active TabFM token billing twice and to stay insulated from future silent model version upgrades. `AI.PREDICT`'s TabFM 1.1 caps -- **128 feature columns**, **80,000 sampled training rows**, and **10 classification categories** -- apply to the same model, though the `AI.EVALUATE` page has no Limitations section and does not restate them.
 
 **Locations:** All supported BigQuery ML locations.
 

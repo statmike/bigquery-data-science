@@ -43,34 +43,35 @@
 These functions create vector embeddings from text and multimodal data, compute similarity between inputs, and perform semantic search over embedding-indexed tables.
 
 **Key relationships:**
-- `AI.EMBED` is the scalar embedding function -- no model object needed, specify endpoint directly.
+- `AI.EMBED` is the scalar embedding function -- no model object needed, specify `endpoint` (Vertex AI) or built-in `model` (`embeddinggemma-300m` GA / `embeddinggemma-2` Preview).
 - `AI.GENERATE_EMBEDDING` is the recommended table-valued embedding function -- requires a pre-created remote model.
 - `ML.GENERATE_EMBEDDING` is the predecessor to `AI.GENERATE_EMBEDDING` with `ml_generate_embedding_*` prefixed column names. Google recommends `AI.GENERATE_EMBEDDING` for new queries.
 - `AI.SIMILARITY` computes cosine similarity between two inputs by generating embeddings at runtime -- good for prototyping and small comparisons.
 - `VECTOR_SEARCH` performs top-K nearest neighbor search on pre-computed embeddings -- supports vector indexes for efficient ANN search.
-- `AI.SEARCH` is a simplified semantic search over tables with autonomous embedding generation enabled.
+- `AI.SEARCH` is a simplified semantic and hybrid search over tables with autonomous embedding generation or a managed AI index (`CREATE AI INDEX`, Preview), with built-in cross-encoder reranking (`rerank => TRUE`, GA).
+- `AI.RANK` (GA) is a standalone cross-encoder semantic reranker TVF that scores a search query and each row's `STRING` column jointly — ideal as Stage 2 reranking on top of `VECTOR_SEARCH` or any filtered table/query.
 - **Hybrid search** (semantic + keyword) is a *capability* of `VECTOR_SEARCH` and `AI.SEARCH`, not a separate function. See [Hybrid Search](#hybrid-search-capability).
 
-| Feature | AI.EMBED | AI.GENERATE_EMBEDDING | ML.GENERATE_EMBEDDING | AI.SIMILARITY | VECTOR_SEARCH | AI.SEARCH |
-|---------|----------|----------------------|----------------------|---------------|---------------|-----------|
-| **Type** | Scalar | TVF | TVF | Scalar | TVF | TVF |
-| **Status** | GA (`model` Preview) | GA (some Preview) | GA (some Preview) | GA (`model` Preview) | GA (single search Preview) | GA (`mode` Preview) |
-| **Requires Model Object** | No (endpoint param) | Yes (MODEL reference) | Yes (MODEL reference) | No (endpoint param) | No | No (uses table config) |
-| **Input Data** | Single value | Table/Query | Table/Query | Two values | Table/Query + Table/Query or single value | Table/Query + string literal |
-| **Output** | STRUCT(result, status) | Table with embedding + stats | Table with ml_generate_embedding_* cols | FLOAT64 | Table with query/base/distance | Table with base/distance |
-| **Supports Images/Video** | Yes (multimodal) | Yes (multimodal, object tables) | Yes (multimodal, object tables) | Yes (multimodal) | No (pre-computed only) | No (text only) |
-| **Supports PCA/Autoencoder/MF** | No | Yes | Yes | No | No | No |
-| **Uses Vector Index** | No | No | No | No | Yes | Yes |
-| **Requires Autonomous Embedding** | No | No | No | No | Optional (for STRING cols) | Yes (required) |
-| **Supports Hybrid Search** | No | No | No | No | Yes (single search only) | Yes (`mode => 'HYBRID'`) |
+| Feature | AI.EMBED | AI.GENERATE_EMBEDDING | ML.GENERATE_EMBEDDING | AI.SIMILARITY | VECTOR_SEARCH | AI.SEARCH | AI.RANK |
+|---------|----------|----------------------|----------------------|---------------|---------------|-----------|---------|
+| **Type** | Scalar | TVF | TVF | Scalar | TVF | TVF | TVF |
+| **Status** | GA (`embeddinggemma-2` Preview) | GA (some Preview) | GA (some Preview) | GA | GA (single/hybrid Preview) | GA (`mode`, `CREATE AI INDEX` Preview) | **GA** |
+| **Requires Model Object** | No (`endpoint` or `model`) | Yes (`MODEL` reference) | Yes (`MODEL` reference) | No (`endpoint` or `model`) | No | No (uses table/index config) | No (EUC Discovery Engine) |
+| **Input Data** | Single value | Table/Query | Table/Query | Two values | Table/Query + Table/Query or single value | Table/Query + string/ObjectRef | Table/Query + `STRING` col + query |
+| **Output** | STRUCT(result, status) | Table with embedding + stats | Table with ml_generate_embedding_* cols | FLOAT64 | Table with query/base/distance | Table with base/distance/rerank_score | Table with rank/score + passthrough |
+| **Supports Images/Video** | Yes (multimodal) | Yes (multimodal, object tables) | Yes (multimodal, object tables) | Yes (multimodal) | No (pre-computed only) | Yes (`ObjectRef`; `STRING` only with `rerank`) | No (`STRING` only) |
+| **Supports PCA/Autoencoder/MF** | No | Yes | Yes | No | No | No | No |
+| **Uses Index** | No | No | No | No | Vector index | Vector index or AI index | No (scores every input row) |
+| **Requires Autonomous Embedding** | No | No | No | No | Optional (for STRING cols) | Autonomous embed OR AI index | No |
+| **Supports Hybrid / Rerank** | No | No | No | No | Hybrid (single search) | Hybrid (`mode`) + Rerank (`rerank => TRUE`) | Cross-encoder rerank |
 
 ---
 
 ## `AI.EMBED`
-- **Description:** Scalar function that creates embeddings from text or multimodal data. Sends a request to a Vertex AI embedding model (or runs the built-in Preview `embeddinggemma-300m` model) and returns a `STRUCT` with the embedding vector and status. No pre-created model object required.
+- **Description:** Scalar function that creates embeddings from text or multimodal data. Sends a request to a Gemini Enterprise Agent Platform (Vertex AI) embedding model, or runs a built-in in-BigQuery text embedding model (`embeddinggemma-300m` GA or `embeddinggemma-2` Preview) and returns a `STRUCT` with the embedding vector and status. No pre-created model object required.
 - **Use cases:** Semantic search, recommendation, classification, clustering, outlier detection.
 - [documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-embed)
-- **Type:** Scalar function (returns a STRUCT value per row) -- GA
+- **Type:** Scalar function (returns a STRUCT value per row) -- **GA** (`embeddinggemma-300m` **GA** `2026-11-24`; `embeddinggemma-2` **Preview** `2026-11-23`)
 
 **Syntax (text embedding with endpoint):**
 ```sql
@@ -84,11 +85,12 @@ AI.EMBED(
 )
 ```
 
-**Syntax (text embedding with built-in model — Preview):**
+**Syntax (text embedding with built-in model — `embeddinggemma-300m` GA, `embeddinggemma-2` Preview):**
 ```sql
 AI.EMBED(
   [content =>] 'content',
   model => 'model'
+  [, task_type => 'task_type']  -- supported on embeddinggemma-300m ONLY; rejected by embeddinggemma-2
 )
 ```
 
@@ -108,8 +110,8 @@ AI.EMBED(
 |-----------|------|----------|-------------|
 | `content` | STRING, ObjectRef, ObjectRefRuntime, or STRUCT | Required | The data to embed. For text: string literal, column name, or expression. For images and documents: an `ObjectRef` — `OBJ.MAKE_REF(uri, connection)` or an object table's `ref` column. (`ObjectRefRuntime` is still accepted; it is not required.) For `gemini-embedding-2`: can be a STRING, an `ObjectRef`, or a STRUCT containing STRING, ARRAY\<STRING\>, ObjectRef, and ARRAY\<ObjectRef\> (text, images, audio, video, PDFs). |
 | `endpoint` | STRING | Required (unless `model` specified) | Embedding model endpoint on the Gemini Enterprise Agent Platform (formerly Vertex AI). Must include model version (e.g., `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-005`, `multimodalembedding@001`). BigQuery auto-resolves full endpoint from model name; `gemini-embedding-2` is served from multi-regional endpoints only and resolves `us` / `eu` / `global` by the same rule as the Gemini 3.x models (see [Choosing a Gemini Model Endpoint](../RESOURCES.md#choosing-a-gemini-model-endpoint)). |
-| `model` | STRING | Optional (Preview) | Built-in text embedding model. Only supported value: `embeddinggemma-300m` (768 dims, 2048 tokens). When specified, cannot use `endpoint`, `title`, `model_params`, or `connection_id`. Data stays in BigQuery — no Vertex AI charges, uses BQ slots. |
-| `task_type` | STRING literal | Optional (text only) | Intended downstream application. Values: `RETRIEVAL_QUERY`, `RETRIEVAL_DOCUMENT`, `SEMANTIC_SIMILARITY`, `CLASSIFICATION`, `CLUSTERING`, `QUESTION_ANSWERING`, `FACT_VERIFICATION`, `CODE_RETRIEVAL_QUERY`. **GOTCHA:** Supported on `gemini-embedding-001`, `text-embedding-005`, and `text-multilingual-embedding-002`; **rejected by `gemini-embedding-2`** (`400 Bad Request: task_type is not supported for gemini-embedding-2 model`). |
+| `model` | STRING | Optional | Built-in in-BigQuery text embedding model: **`embeddinggemma-300m`** (**GA** `2026-11-24`; `768` dims, `2,048`-token max, best for short strings `<= 128` tokens, BigQuery slots only — no token billing and no Agent Platform charges; accepts `task_type`) or **`embeddinggemma-2`** (**Preview** `2026-11-23`; `768` dims, **`8,192`-token** context window, best for long text & code, billed by BigQuery compute + model input tokens logged in `gen_ai_stats.endpoint_stats[].prompt_tokens_details` with zero Agent Platform charges). When `model` is specified, cannot pass `endpoint`, `title`, `model_params`, or `connection_id`; **`embeddinggemma-2` additionally rejects `task_type`** (`400 task_type is not supported for model embeddinggemma-2.`). |
+| `task_type` | STRING literal | Optional (text only) | Intended downstream application. Values: `RETRIEVAL_QUERY`, `RETRIEVAL_DOCUMENT`, `SEMANTIC_SIMILARITY`, `CLASSIFICATION`, `CLUSTERING`, `QUESTION_ANSWERING`, `FACT_VERIFICATION`, `CODE_RETRIEVAL_QUERY`. **GOTCHA:** Supported on `gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`, and built-in `embeddinggemma-300m`; **rejected by `gemini-embedding-2`** (`400 Bad Request: task_type is not supported for gemini-embedding-2 model`) and **rejected by `embeddinggemma-2`** (`400 task_type is not supported for model embeddinggemma-2.`). |
 | `title` | STRING | Optional (text only) | Document title to improve embedding quality. Can only be used when `task_type` is `RETRIEVAL_DOCUMENT`. **GOTCHA:** Supported on `gemini-embedding-001`, `text-embedding-005`, and `text-multilingual-embedding-002`; **rejected by `gemini-embedding-2`** (`400 Bad Request: title is not supported for gemini-embedding-2 model`). |
 | `model_params` | JSON literal | Optional | For `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-005`, and `text-multilingual-embedding-002`: pass camelCase `JSON '{"outputDimensionality": 768}'` (MRL truncation on `gemini-embedding-2` and `gemini-embedding-001`). For `multimodalembedding@001`: pass `JSON '{"dimension": 512}'` (`128`, `256`, `512`, `1408`). **GOTCHA:** Passing `"dimension"` or snake_case `"output_dimensionality"` inside `model_params` JSON to `gemini-embedding-2` is **silently ignored** and returns `3,072` dimensions. |
 | `connection_id` | STRING | Optional for text; Required for multimodal | Connection in format `PROJECT_ID.LOCATION.CONNECTION_ID`. The connection's service account needs the Vertex AI User role. If query runs 48+ hours, use a connection. |
@@ -129,7 +131,8 @@ Returns a STRUCT with:
 |-------|------|----------------|------------|-------|
 | `endpoint => 'gemini-embedding-2'` (GA) | Unified text & multimodal | up to 3072 (MRL `outputDimensionality` down to 768/512/256/128) | 8192 | **Primary text & multimodal model.** Text, images, audio, video, PDF, or a STRUCT mixing them in a shared semantic space. Multi-regional (`us`/`eu`/`global`) endpoints only. `task_type` and `title` are rejected outright (*"not supported for gemini-embedding-2 model"*). The `-preview` suffix still resolves to the same model. |
 | `endpoint => 'gemini-embedding-001'` | Text | up to 3072 | 2048 | Multilingual text model supporting `task_type` and `title` |
-| `model => 'embeddinggemma-300m'` (Preview) | Built-in text | 768 | 2048 | No Vertex AI charges, uses BQ slots |
+| `model => 'embeddinggemma-2'` (Preview) | Built-in text & code | 768 | 8192 | Long-context multilingual & code model running directly in BigQuery (`gen_ai_stats` logs input tokens + BQ compute; zero Agent Platform charges). Rejects `task_type`, `endpoint`, `title`, `model_params`, `connection_id`. |
+| `model => 'embeddinggemma-300m'` (**GA**) | Built-in text | 768 | 2048 | Promoted to **GA** `2026-11-24`. Best for short strings (`<= 128` tokens). Zero Agent Platform charges and zero token billing (BQ slots only). Accepts `task_type`. |
 | `endpoint => 'text-embedding-005'` | Text (legacy) | up to 768 | 2048 | English text |
 | `endpoint => 'text-multilingual-embedding-002'` | Text (legacy) | up to 768 | 2048 | Multilingual text |
 | `endpoint => 'multimodalembedding@001'` | Multimodal (legacy) | 128, 256, 512, 1408 | — | Images/video only (JPEG, PNG, BMP, GIF — not PDF) |
@@ -328,12 +331,12 @@ AI.SIMILARITY(
 )
 ```
 
-**Syntax (text with built-in model — Preview):**
+**Syntax (text with built-in model — GA):**
 ```sql
 AI.SIMILARITY(
   content1 => 'CONTENT1',
   content2 => 'CONTENT2',
-  model => 'MODEL'
+  model => 'embeddinggemma-300m'
 )
 ```
 
@@ -355,7 +358,7 @@ AI.SIMILARITY(
 | `content1` | STRING, ObjectRef, or ObjectRefRuntime | Required | First value to compare. An `ObjectRef` is enough — no signing step. For `gemini-embedding-2`: can be a STRING, an `ObjectRef`, or a STRUCT (text, images, audio, video, PDFs). |
 | `content2` | STRING, ObjectRef, or ObjectRefRuntime | Required | Second value to compare. Same types as `content1`. |
 | `endpoint` | STRING | Required (unless `model` specified) | Embedding model endpoint (e.g., `gemini-embedding-2`, `gemini-embedding-001`, `text-embedding-005`, `multimodalembedding@001`). |
-| `model` | STRING | Optional (Preview) | Built-in text embedding model. Only supported value: `embeddinggemma-300m`. When specified, cannot use `endpoint`, `model_params`, or `connection_id`. No Vertex AI charges. |
+| `model` | STRING | Optional (**GA**) | Built-in text embedding model. Only supported value: **`embeddinggemma-300m`** (**GA** `2026-11-24`; `embeddinggemma-2` is rejected by `AI.SIMILARITY`: `Model embeddinggemma-2 is not supported for AI.SIMILARITY.`). When specified, cannot use `endpoint`, `model_params`, or `connection_id`. No Vertex AI charges. |
 | `model_params` | JSON literal | Optional | For `gemini-embedding-2`, `gemini-embedding-001`, and `text-embedding-005`: camelCase `JSON '{"outputDimensionality": 768}'`. For `multimodalembedding@001`: `JSON '{"dimension": 512}'`. |
 | `connection_id` | STRING | Optional for text; Required for multimodal | Connection in format `PROJECT_ID.LOCATION.CONNECTION_ID`. |
 
@@ -371,7 +374,7 @@ AI.SIMILARITY(
 | Indexing | No vector indexes | Designed to use vector indexes for ANN search |
 | Use case | Small comparisons, prototyping | Large-scale semantic search, RAG |
 
-**Supported models:** Same models as AI.EMBED: `embeddinggemma-300m` (built-in, Preview), `gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`, `gemini-embedding-2` (multimodal, GA), `multimodalembedding@001`.
+**Supported models:** Same Vertex AI models as `AI.EMBED`, plus built-in **`embeddinggemma-300m`** (**GA** `2026-11-24`). Note: `embeddinggemma-2` is currently supported in `AI.EMBED` only (rejected by `AI.SIMILARITY`). Vertex AI endpoints: `gemini-embedding-2` (multimodal, GA), `gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`, `multimodalembedding@001`.
 
 **Best practices:**
 - Use for small comparisons and prototyping. Use VECTOR_SEARCH for large-scale searches.
@@ -465,16 +468,32 @@ Supplying a non-empty `lexical_search_columns` is what makes the search hybrid. 
 ---
 
 ## `AI.SEARCH`
-- **Description:** Table-valued function for semantic and hybrid search on tables that have autonomous embedding generation enabled. Embeds the search query at runtime and searches the specified table. Uses vector indexes when available.
-- **Use cases:** Semantic search, hybrid semantic + keyword search, recommendation, classification, clustering, outlier detection.
-- [documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-search)
-- **Type:** Table-valued function (TVF) -- GA (the `mode` argument is Preview)
+- **Description:** Table-valued function for semantic search, hybrid search, and semantic reranking on tables that have **autonomous embedding generation** or a managed **AI index** (`CREATE AI INDEX`, Preview). Embeds the search query at runtime and searches the table without manual embedding management.
+- **Use cases:** Semantic search, hybrid semantic + keyword search, single-call retrieval + cross-encoder reranking, zero-DDL multi-column text search, recommendation, classification, clustering, outlier detection.
+- [documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-search) · [AI indexes documentation](https://docs.cloud.google.com/bigquery/docs/ai-index)
+- **Type:** Table-valued function (TVF) -- **GA** (`rerank => TRUE` GA `2026-11-17`; `mode` and `CREATE AI INDEX` / 2-arg form are **Preview**)
 
-**Syntax:**
+**Syntax (autonomous embedding table or single-column search):**
 ```sql
 AI.SEARCH(
   { TABLE base_table | base_table_query },
   column_to_search,
+  query_value
+  [, mode => mode_value]
+  [, top_k => top_k_value]
+  [, distance_type => distance_type_value]
+  [, rerank => rerank_value]
+  [, options => options_value]
+)
+```
+
+**Syntax (table with `CREATE AI INDEX` — Preview, searches across all indexed columns):**
+```sql
+CREATE AI INDEX index_name
+ON dataset.table_name ({ AUTO COLUMNS | col1, col2, ... });
+
+AI.SEARCH(
+  { TABLE base_table | base_table_query },
   query_value
   [, mode => mode_value]
   [, top_k => top_k_value]
@@ -487,13 +506,14 @@ AI.SEARCH(
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `base_table` / `base_table_query` | Table/Query | Required | Table to search. **Must have autonomous embedding generation enabled.** |
-| `column_to_search` | STRING literal | Required | Name of the **source string column** (not the generated embedding column). |
-| `query_value` | STRING literal | Required | Search query text. Embedded at runtime using the base table's connection and endpoint. |
+| `base_table` / `base_table_query` | Table/Query | Required | Table to search. Must have autonomous embedding generation enabled or an AI index (`CREATE AI INDEX`). |
+| `column_to_search` | STRING literal | Required (unless table has an AI index and `rerank` is FALSE) | Name of the **source column** (`STRING` or `ObjectRef`, not the generated embedding column). Omit for 2-argument search across all AI-indexed columns; **must be supplied when `rerank => TRUE`** even on an AI-indexed table (verified live `2026-12-01`). |
+| `query_value` | STRING literal or ObjectRef | Required | Search query text (or `ObjectRef` when searching a multimodal autonomous-embedding table). Must be a non-empty `STRING` literal or query parameter when `rerank => TRUE` (`ObjectRef` not supported with `rerank => TRUE`). |
 | `mode` | Named arg, STRING | Optional (Preview) | `AUTO` (default), `VECTOR`, or `HYBRID`. See below. |
 | `top_k` | Named arg, INT64 | Optional | Default: 10. Negative = return all. |
 | `distance_type` | Named arg, STRING | Optional | `EUCLIDEAN` (default), `COSINE`, or `DOT_PRODUCT`. Ignored in `HYBRID` mode. |
-| `options` | Named arg, JSON STRING | Optional | `fraction_lists_to_search`, `use_brute_force`. |
+| `rerank` | Named arg, BOOL | Optional (**GA**) | `FALSE` (default) or `TRUE`. Enables Stage 2 semantic reranking via the Discovery Engine ranking API (`discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`, EUC). Requires `column_to_search` of type `STRING`; silently drops `NULL`/`''` candidates prior to reranking. |
+| `options` | Named arg, JSON STRING | Optional | `fraction_lists_to_search`, `use_brute_force`, and **`reranker`** (`{"reranker": {"num_candidates": 50, "model": "semantic-ranker-default@latest"}}`, allowed only when `rerank => TRUE`; default `num_candidates = top_k * 5`, max `10,000,000`). |
 
 **Search modes:**
 
@@ -501,30 +521,87 @@ AI.SEARCH(
 |------|----------|
 | `AUTO` | Default. Runs hybrid search **only if** the base table has a vector index configured with `lexical_search_columns`; otherwise silently runs semantic-only search. |
 | `VECTOR` | Semantic-only search. `distance` is a true distance in the chosen `distance_type`. |
-| `HYBRID` | Combines semantic and lexical matching on `column_to_search`. Runs with or without a vector index. `distance` is an RRF score, not a distance. |
+| `HYBRID` | Combines semantic and lexical matching on `column_to_search` (or all AI-indexed columns). Runs with or without a vector index. `distance` is an RRF score, not a distance. |
 
-> **Gotcha:** `AUTO` does not mean "hybrid". Because a vector index cannot currently be built on an autonomous embedding generation column (see [Hybrid Search](#hybrid-search-capability)), `AUTO` on an AI.SEARCH base table resolves to semantic-only. The query succeeds either way, so the fallback is silent. Specify `mode => 'HYBRID'` explicitly when you want hybrid behavior.
+> **Gotcha:** `AUTO` does not mean "hybrid". Because a vector index cannot currently be built on an autonomous embedding generation column (see [Hybrid Search](#hybrid-search-capability)), `AUTO` on an AI.SEARCH base table resolves to semantic-only. Specify `mode => 'HYBRID'` explicitly when you want hybrid behavior.
 
 **Outputs:**
 
 | Column | Type | Description |
 |--------|------|-------------|
 | `base` | STRUCT | All columns from base_table |
-| `distance` | FLOAT64 | In `VECTOR`/`AUTO`-semantic mode, the distance between the query_value embedding and the base embedding. In `HYBRID` mode, a reciprocal rank fusion score -- not a distance, and not comparable across modes. |
+| `distance` | FLOAT64 | In `VECTOR`/`AUTO`-semantic mode, the distance between `query_value` and the base embedding (negative dot-product on 2-arg AI indexes). In `HYBRID` mode, a reciprocal rank fusion score -- not a distance, and not comparable across modes. |
+| `rerank_score` | FLOAT64 | Returned **only when `rerank => TRUE`**. Relevance score (`0.0–1.0`, rows sorted descending). **Not calibrated across queries** — bound results with `top_k`, not a static threshold. |
 
-**Supported models:** Uses whatever embedding model and connection are configured for the base table's autonomous embedding generation.
+**Managed AI Indexes (`CREATE AI INDEX`, Preview `2026-11-19`):**
+- **Eligible columns:** `1–50` top-level, non-repeated `STRING` columns (`AUTO COLUMNS` inspects the schema at creation time; schema additions later require `DROP AI INDEX` + recreate). Standard BigQuery tables only (no views, MVs, external/BigLake/Iceberg tables, or cross-region replica datasets).
+- **Scale limits:** Up to `1,000,000` rows on-demand, or `100,000,000` rows with a `BACKGROUND` reservation.
+- **Mutual exclusivity (verified live):** A table supports at most one AI index and **cannot** also have a `VECTOR INDEX` or an autonomous generated embedding column (`Cannot create an AI INDEX ... incompatible setup` / `Cannot create a VECTOR INDEX ... already has an AI INDEX`).
+- **Observability:** Query `INFORMATION_SCHEMA.AI_INDEXES` (`coverage_percentage`, `unindexed_row_count`, `total_logical_bytes`), `INFORMATION_SCHEMA.AI_INDEX_COLUMNS`, and `INFORMATION_SCHEMA.JOBS` with `STARTS_WITH(job_id, 'gc_')` to track background indexing slot/byte costs. `AI.SEARCH` only searches rows already indexed.
 
-**AI.SEARCH vs VECTOR_SEARCH:** Use AI.SEARCH for simplified semantic or hybrid search when the base table has autonomous embedding generation and you want to search for a single string literal. Use VECTOR_SEARCH for batch queries, custom embeddings, control over which columns are matched lexically, or tables without autonomous embedding generation. In hybrid mode AI.SEARCH matches lexically only against `column_to_search`; VECTOR_SEARCH lets you name any set of columns in `lexical_search_columns`.
+**Supported models:** Uses the base table's autonomous embedding model (including built-in GA `model => 'embeddinggemma-300m'` for zero-Vertex autonomous embeddings) or the managed AI index backend; `rerank => TRUE` defaults to `'semantic-ranker-default@latest'`.
 
-**Best practices:** Create a vector index on the embedding column for better performance on large tables. State `mode` explicitly rather than relying on `AUTO`.
+**AI.SEARCH vs VECTOR_SEARCH vs AI.RANK:** Use `AI.SEARCH` for single-query search (and optional `rerank => TRUE`) on autonomous-embedding or AI-indexed tables. Use `VECTOR_SEARCH` for batch queries, custom embeddings, MRL dimension tuning (`<= 2,000`), or explicit multi-column `lexical_search_columns`. Use [`AI.RANK`](#airank) directly to rerank `VECTOR_SEARCH` output, arbitrary tables/CTEs, or a different column than the one searched.
 
-**Limitations:** Base table must have autonomous embedding generation enabled. If embedding generation fails for query_value, the entire query fails. Rows with missing embeddings are skipped. Hybrid mode matches lexically only on `column_to_search`.
+**Best practices:** State `mode` explicitly rather than relying on `AUTO`. Check `INFORMATION_SCHEMA.AI_INDEXES.coverage_percentage = 100` before expecting full recall on a newly created AI index. Use `top_k` (not static `rerank_score` cutoffs) when `rerank => TRUE`.
 
-**Locations:** All locations supporting Vertex AI embedding models, plus US and EU multi-regions.
+**Limitations:** Base table must have autonomous embedding generation or an AI index. Rows with missing embeddings (or unindexed rows) are skipped. When `rerank => TRUE`, `column_to_search` must be named explicitly (`STRING` only; `ObjectRef` unsupported) and the caller needs `roles/discoveryengine.viewer` (EUC).
+
+**Locations:** All locations supporting Gemini Enterprise Agent Platform embedding models, plus US and EU multi-regions.
 
 **Provisioned throughput:** Not specified in documentation.
 
-**BigFrames API:** No direct equivalent. Use `%%bigquery` magics or `session.read_gbq_query()` to execute AI.SEARCH SQL from BigFrames.
+**BigFrames API:** No direct equivalent. Use `%%bigquery` magics or `session.read_gbq_query()` to execute `AI.SEARCH` SQL from BigFrames.
+
+---
+
+## `AI.RANK`
+- **Description:** Table-valued function that reorders the rows of a table or query statement by how well a `STRING` column answers a search query using a cross-encoder semantic ranker. Evaluates the search query and each row's text jointly, returning `rank` (`INT64`), `score` (`FLOAT64`), and all input columns passed through without needing a join.
+- **Use cases:** Stage 2 cross-encoder reranking over `VECTOR_SEARCH` candidate pools (RAG, semantic/catalog search), ranking arbitrary filtered tables/CTEs without precomputed embeddings, ranking a long `body` column after searching on a short `title`/`summary`.
+- [documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-rank)
+- **Type:** Table-valued function (TVF) -- **GA** (launched `2026-11-17`)
+
+**Prerequisites (End-User Credentials):**
+- Enable the **Discovery Engine API** (`discoveryengine.googleapis.com`) in the project running the query.
+- Caller requires **`roles/discoveryengine.viewer`** (`discoveryengine.rankingConfigs.rank`).
+- **No `CREATE MODEL` and no `connection_id`** — always runs with end-user credentials (EUC).
+
+**Syntax:**
+```sql
+AI.RANK(
+  { TABLE table_name | (query_statement) },
+  column_to_rank,
+  query
+  [, model => 'semantic-ranker-default@latest']
+  [, top_n => top_n]
+)
+```
+
+**Inputs:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `table_name` / `(query_statement)` | Table or Query | Required | Input rows to rank. **GOTCHA (verified live):** Input cannot contain any column named `rank` or `score` in any letter case (`RANK`, `SCORE`, etc.) — fails with `input column name '...' collides with the reserved output columns 'rank' or 'score'`. Alias conflicting columns before passing them in. |
+| `column_to_rank` | STRING literal | Required | Name of the `STRING` column to evaluate against `query`. Rows with `NULL` or `''` in `column_to_rank` are **silently excluded** without error. Text exceeding the model's token limit is truncated. |
+| `query` | STRING | Required | Non-empty search query string to rank each row against. |
+| `model` | Named arg, STRING | Optional | Ranking model name. Defaults to `'semantic-ranker-default@latest'`. Google recommends omitting `model` so queries automatically inherit model improvements. |
+| `top_n` | Named arg, INT64 | Optional | Positive integer bounding the maximum rows returned. Omit to return all non-empty ranked rows. |
+
+**Outputs:**
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `rank` | INT64 | 1-based position in the ranked result set (output sorted by `rank ASC`). |
+| `score` | FLOAT64 | Relevance score in `[0.0, 1.0]` (higher = more relevant). **Not calibrated across queries**; `0.0` is ambiguous (irrelevant OR unranked). Always filter using `top_n` or `rank`, never a static `score > 0.5` cutoff. |
+| *Input columns* | *Passthrough* | Every column from `table_name` or `query_statement` is returned unchanged. |
+
+**Best practices:**
+- **Use two-stage retrieval at scale:** `AI.RANK` does not use an index and bills for every input row via the Discovery Engine Ranking API (`INFORMATION_SCHEMA.JOBS.gen_ai_stats` reports `NULL` for `AI.RANK` jobs). Retrieve top 50–200 candidates with `VECTOR_SEARCH` or a `WHERE`-filtered query first, then rerank with `AI.RANK(..., top_n => 5)`.
+- **Pick the right `column_to_rank`:** Rank short columns (`title`, `summary`) for topic queries; rank longer columns (`body`, `description`) when the answer lies inside paragraph details absent from headlines.
+
+**Limitations:** `STRING` columns only (no `ObjectRef`); EUC only (no `connection_id`); no index acceleration; reserved `rank`/`score` input column names rejected; `NULL`/`''` rows silently omitted; long texts truncated at ranker token limit.
+
+**BigFrames API:** No direct `bigframes.bigquery.ai.rank()` wrapper yet. Use `%%bigquery` magics or `bpd.read_gbq_query()` to run `AI.RANK` SQL from BigFrames.
 
 ---
 

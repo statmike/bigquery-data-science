@@ -132,14 +132,15 @@ FROM error_logs;
 
 
 -- =============================================================================
--- Example 6: Specifying an endpoint
+-- Example 6: Specifying an endpoint (gemini-3.8-flash or gemini-4-neon)
 -- =============================================================================
--- Override the default model with a specific Gemini endpoint (e.g., gemini-3.8-flash).
+-- Override the default model with a specific Gemini endpoint (e.g., gemini-3.8-flash
+-- or GA gemini-4-neon).
 SELECT
   AI.AGG(
     review,
     'What do customers like and dislike? Be concise.',
-    endpoint => 'gemini-3.8-flash'
+    endpoint => 'gemini-4-neon'
   ) AS summary
 FROM UNNEST([
   'Fast delivery but the box was crushed.',
@@ -190,10 +191,10 @@ FROM
 
 
 -- =============================================================================
--- Example 9: Structured output with output_schema
+-- Example 9: Structured output with output_schema (NOT NULL + OPTIONS description)
 -- =============================================================================
--- Specify an output_schema argument to return a typed STRUCT conforming to your
--- schema rather than plain unstructured text.
+-- Specify output_schema with NOT NULL constraints and OPTIONS(description="...")
+-- to return a typed STRUCT conforming to your schema rather than plain text.
 WITH sample_data AS (
   SELECT *
   FROM UNNEST([
@@ -207,8 +208,13 @@ SELECT
   author,
   AI.AGG(
     text,
-    'Summarize the topics this author discusses. Keep it concise.',
-    output_schema => 'topics ARRAY<STRUCT<name STRING, explanation STRING>>'
+    'Summarize the topics this author discusses and recommend one focus area.',
+    endpoint => 'gemini-4-neon',
+    output_schema => '''
+      primary_theme STRING NOT NULL OPTIONS(description="Core technical theme in <= 6 words"),
+      executive_summary STRING NOT NULL OPTIONS(description="One-sentence synthesis of all rows"),
+      topics ARRAY<STRUCT<name STRING, explanation STRING>>
+    '''
   ) AS summary
 FROM sample_data
 GROUP BY author;

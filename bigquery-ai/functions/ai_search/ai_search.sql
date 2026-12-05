@@ -1,17 +1,22 @@
 -- AI.SEARCH — Progressive SQL Examples
 -- ======================================
--- Simplified search for tables with autonomous embedding generation.
--- Embeds the query at runtime — no manual embedding step needed.
+-- Simplified search for tables with autonomous embedding generation or a
+-- managed AI index (CREATE AI INDEX, Preview). Embeds the query at runtime —
+-- no manual embedding step needed.
 -- The mode argument picks the strategy: VECTOR, HYBRID, or AUTO (default).
+-- rerank => TRUE (GA 2026-11-17) adds cross-encoder semantic reranking.
 --
--- AI.SEARCH is GA. Only the mode argument is Preview (verified 2026-09-01).
+-- AI.SEARCH and rerank => TRUE are GA. The mode argument and CREATE AI INDEX
+-- (2-argument AI.SEARCH) are Preview.
 -- There is no HYBRID_SEARCH function — hybrid retrieval ships as mode here
 -- and as lexical_search_columns on VECTOR_SEARCH.
 --
--- Returns: base STRUCT (all columns), distance FLOAT64
---   distance — a real distance in VECTOR mode. In HYBRID mode it is a fused
---              rank score, not a distance, and is not comparable to
---              VECTOR-mode distances. See Example 5.
+-- Returns: base STRUCT (all columns), distance FLOAT64 [, rerank_score FLOAT64]
+--   distance     — a real distance in VECTOR mode (or negative dot product on
+--                  AI indexes). In HYBRID mode it is a fused rank score, not a
+--                  distance, and is not comparable to VECTOR-mode distances.
+--   rerank_score — returned only when rerank => TRUE (0.0-1.0 DESC, uncalibrated
+--                  across queries; bound results with top_k).
 --
 -- Full reference: ../../RESOURCES.md
 -- Official docs: https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-search
@@ -267,3 +272,85 @@ ORDER BY search_mode, distance;
 --
 -- SELECT index_name, index_column_name, index_field_path
 -- FROM `PROJECT_ID.DATASET.INFORMATION_SCHEMA.SEARCH_INDEX_COLUMNS`;
+
+
+-- =============================================================================
+-- Example 6: Semantic reranking — rerank => TRUE (GA)
+-- =============================================================================
+-- Retrieves an initial candidate pool (default top_k * 5, configurable via
+-- options.reranker.num_candidates up to 10,000,000) and cross-encodes each
+-- candidate's STRING column_to_search against query_value.
+-- Requires: discoveryengine.googleapis.com enabled + roles/discoveryengine.viewer
+-- (end-user credentials). STRING columns only (ObjectRef unsupported).
+-- Rows with NULL or '' in column_to_search are silently excluded.
+SELECT
+  base.title,
+  distance,
+  rerank_score,
+  base.content
+FROM AI.SEARCH(
+  TABLE `PROJECT_ID.DATASET.ai_search_knowledge_base`,
+  'content',
+  'serverless compute for running event-driven code',
+  top_k => 3,
+  rerank => TRUE,
+  options => '{"reranker": {"num_candidates": 5}}'
+);
+
+
+-- =============================================================================
+-- Example 7: Managed AI index — CREATE AI INDEX (Preview) & 2-arg AI.SEARCH
+-- =============================================================================
+-- CREATE AI INDEX automatically indexes up to 50 top-level non-repeated STRING
+-- columns (AUTO COLUMNS or explicit column list) with no generated embedding
+-- column or connection required (up to 1M rows on-demand; 100M with BACKGROUND
+-- reservation). Mutually exclusive with CREATE VECTOR INDEX and autonomous
+-- generated embedding columns.
+CREATE OR REPLACE TABLE `PROJECT_ID.DATASET.ai_search_bbc_index` AS
+SELECT title, category, body
+FROM `bigquery-public-data.bbc_news.fulltext`
+WHERE title IS NOT NULL AND body IS NOT NULL
+LIMIT 40;
+
+CREATE AI INDEX bbc_ai_index
+ON `PROJECT_ID.DATASET.ai_search_bbc_index` (AUTO COLUMNS);
+
+-- Monitor background indexing progress (AI.SEARCH only searches indexed rows)
+SELECT
+  table_name,
+  index_name,
+  coverage_percentage,
+  unindexed_row_count,
+  total_logical_bytes
+FROM `PROJECT_ID.DATASET.INFORMATION_SCHEMA.AI_INDEXES`
+WHERE table_name = 'ai_search_bbc_index';
+
+-- Verify which columns AUTO COLUMNS selected
+SELECT table_name, index_name, index_column_name
+FROM `PROJECT_ID.DATASET.INFORMATION_SCHEMA.AI_INDEX_COLUMNS`
+WHERE table_name = 'ai_search_bbc_index';
+
+-- 2-argument AI.SEARCH searches across ALL AI-indexed columns
+SELECT base.title, base.category, distance
+FROM AI.SEARCH(
+  TABLE `PROJECT_ID.DATASET.ai_search_bbc_index`,
+  'economic slowdown and interest rates',
+  top_k => 5
+)
+ORDER BY distance;
+
+-- 3-argument AI.SEARCH + rerank => TRUE on an AI-indexed table (reranking
+-- requires naming one STRING column; 2-arg AI.SEARCH rejects rerank => TRUE)
+SELECT base.title, distance, rerank_score
+FROM AI.SEARCH(
+  TABLE `PROJECT_ID.DATASET.ai_search_bbc_index`,
+  'title',
+  'economic slowdown and interest rates',
+  top_k => 5,
+  rerank => TRUE,
+  options => '{"reranker": {"num_candidates": 20}}'
+);
+
+-- Drop an AI index explicitly (dropping the base table also deletes its index)
+-- DROP AI INDEX IF EXISTS bbc_ai_index
+-- ON `PROJECT_ID.DATASET.ai_search_bbc_index`;

@@ -9,16 +9,20 @@ An end-to-end time series analysis pipeline:
 3. **Detect anomalies** by comparing actuals against a forecast baseline with `AI.DETECT_ANOMALIES`
 4. **Evaluate** forecast accuracy with `AI.EVALUATE` (compare models and context windows)
 5. **Explain** a metric change by segment with `AI.KEY_DRIVERS`
+6. **Synthesize** an executive brief with typed `AI.AGG` (`NOT NULL OPTIONS` on `gemini-4-neon`) and audit live token telemetry via `INFORMATION_SCHEMA.JOBS.gen_ai_stats`
 
 **What this demonstrates:**
 - Using TimesFM (Google's foundation model for time series) — no training required
 - Forecasting with confidence intervals, using `horizon` or `forecast_end_timestamp`
 - Anomaly detection by comparing target data against a forecast baseline
+- Production anomaly guardrails: single-table `AI.DETECT_ANOMALIES` (`target_last_n_points`) and full/rolling `STDDEV_POP` flatline quarantine
 - Quantitative evaluation of forecast quality (MAE, RMSE, MAPE, MASE)
 - Tuning `context_window` to control how much history the model uses
+- Covariate-aware `TimesFM 3.0` holdout backtesting scored deterministically via `ML.METRICS`
 - Explaining *why* a metric changed between two periods with key driver analysis
+- Typed executive synthesis with `AI.AGG` (`NOT NULL OPTIONS` on `gemini-4-neon`) and live `INFORMATION_SCHEMA.JOBS.gen_ai_stats` token auditing
 
-**Functions used:** `functions/ai_forecast` (`AI.FORECAST`) | `functions/ai_detect_anomalies` (`AI.DETECT_ANOMALIES`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`)
+**Functions used:** `functions/ai_forecast` (`AI.FORECAST`) | `functions/ai_detect_anomalies` (`AI.DETECT_ANOMALIES`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`) | `functions/ai_agg` (`AI.AGG`)
 
 **Related — describing a series rather than forecasting it:** the sibling `bigquery-ml` project's `bigquery-ml/functions/time_series` (`functions/time_series/`) covers `ML.TREND`, `ML.SEASONALITY` and `ML.DETECT_CHANGE_POINTS` — model-free TVFs that decompose history into trend and seasonal components and flag sustained structural shifts. They pair naturally with the anomaly detection in step 3: `AI.DETECT_ANOMALIES` finds individual off-baseline points, `ML.DETECT_CHANGE_POINTS` finds the windows where the level itself moved.
 
@@ -316,6 +320,70 @@ for _, row in flagged.iterrows():
     print()
 ```
 
+### Production guardrails: single-table `AI.DETECT_ANOMALIES` & `STDDEV_POP` flatline quarantine
+
+Two production patterns simplify and harden operational anomaly monitors:
+1. **Single-table split (`target_last_n_points => 31`):** Pass the combined `workflow_ts_sales` table once instead of maintaining separate history/target queries (also supports `target_start_timestamp => TIMESTAMP_SUB(...)` for rolling windows).
+2. **`STDDEV_POP` flatline quarantine (verified live):** A permanently flat sensor (`100.0`) does not raise an error (`ai_detect_anomalies_status IS NULL`) — on `TimesFM 2.5` its prediction interval silently collapses to `[100.0, 100.0]` (`is_anomaly = FALSE, prob = 0.0`). Screen both full-baseline `STDDEV_POP(val) = 0` and full 7-day rolling `win_cnt = 7 AND rolling_7d_std = 0` before running `AI.DETECT_ANOMALIES`.
+
+```python
+# 1. Single-table AI.DETECT_ANOMALIES over workflow_ts_sales (no manual history/target split)
+single_table_anomalies = client.query(f'''
+SELECT
+  time_series_timestamp,
+  time_series_data,
+  is_anomaly,
+  ROUND(anomaly_probability, 4) AS anomaly_prob
+FROM AI.DETECT_ANOMALIES(
+  TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_ts_sales`,
+  data_col => 'daily_sales',
+  timestamp_col => 'date',
+  target_last_n_points => 31,
+  model => 'TimesFM 2.5'
+)
+WHERE is_anomaly = TRUE
+ORDER BY time_series_timestamp
+''').to_dataframe()
+print('=== Single-table AI.DETECT_ANOMALIES (target_last_n_points => 31) ===')
+display(single_table_anomalies)
+
+# 2. Pre-flight STDDEV_POP flatline quarantine (healthy series vs permanently flat & recently frozen sensors)
+quarantine_df = client.query(f'''
+WITH all_series AS (
+  SELECT 'store_sales' AS series_id, date, CAST(daily_sales AS FLOAT64) AS val
+  FROM `{PROJECT_ID}.{DATASET_ID}.workflow_ts_sales`
+  UNION ALL
+  SELECT 'stuck_sensor_full', date, 100.0
+  FROM `{PROJECT_ID}.{DATASET_ID}.workflow_ts_sales`
+  UNION ALL
+  SELECT 'frozen_recent_7d', date, IF(date >= '2024-12-25', 100.0, CAST(daily_sales AS FLOAT64))
+  FROM `{PROJECT_ID}.{DATASET_ID}.workflow_ts_sales`
+),
+screened AS (
+  SELECT
+    *,
+    STDDEV_POP(val) OVER (PARTITION BY series_id) AS full_std,
+    COUNT(*) OVER (PARTITION BY series_id ORDER BY date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS win_cnt,
+    STDDEV_POP(val) OVER (PARTITION BY series_id ORDER BY date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS rolling_7d_std
+  FROM all_series
+)
+SELECT
+  series_id,
+  ROUND(ANY_VALUE(full_std), 2) AS full_baseline_std,
+  ROUND(MIN(IF(win_cnt = 7, rolling_7d_std, NULL)), 2) AS min_rolling_7d_std,
+  CASE
+    WHEN ANY_VALUE(full_std) = 0 THEN 'QUARANTINE: permanently flat'
+    WHEN MIN(IF(win_cnt = 7, rolling_7d_std, NULL)) = 0 THEN 'QUARANTINE: frozen 7d window'
+    ELSE 'PASS -> AI.DETECT_ANOMALIES'
+  END AS guardrail_action
+FROM screened
+GROUP BY series_id
+ORDER BY series_id
+''').to_dataframe()
+print('=== Pre-flight full + rolling 7-day STDDEV_POP quarantine ===')
+display(quarantine_df)
+```
+
 ---
 ## Step 4 — Evaluate forecast accuracy with AI.EVALUATE
 
@@ -391,7 +459,7 @@ plt.show()
 
 `context_window` controls how many historical data points the TimesFM model uses. The model auto-selects the smallest window that covers the input, but you can override this — a larger window gives the model more history to learn patterns from, while a smaller window focuses on recent trends.
 
-Supported values for TimesFM 2.5 — the default — are 64, 128, 256, 512, 1024, 2048, 4096, 8192 and 15360; TimesFM 3.0 (Preview) takes any multiple of 32 from 64 to 2048 and defaults to the maximum. The sweep below pins the model so the comparison isolates `context_window`. The reproducibility caveat above applies here too — a small gap between two windows can be a draw rather than a real effect.
+Supported values for TimesFM 2.5 — the default — are 64, 128, 256, 512, 1024, 2048, 4096, 8192 and 15360; TimesFM 3.0 (Preview) takes any multiple of 32 from 64 to 2048 and likewise auto-selects the smallest covering `n * 32` bucket (capped at 2,048) when unspecified. The sweep below pins the model so the comparison isolates `context_window`. The reproducibility caveat above applies here too — a small gap between two windows can be a draw rather than a real effect.
 
 ```python
 results = []
@@ -430,6 +498,48 @@ for ax, metric, title in zip(axes, ['mae', 'rmse', 'mape'],
 plt.suptitle('AI.EVALUATE — Context Window Comparison', fontsize=12, y=1.02)
 plt.tight_layout()
 plt.show()
+```
+
+### Multivariate `TimesFM 3.0` holdout backtesting via `ML.METRICS` & `context_window` cost sizing
+
+`AI.EVALUATE` has no covariate arguments, and **TimesFM 3.0 moves to token-based pricing as early as `2026-12-01`** (target enforcement date; `gen_ai_stats` already logs `endpoint = 'TimesFM 3.0'` with token detail arrays ready to populate once metering activates). Because omitting `context_window` auto-selects the smallest covering `n * 32` bucket (`352` for this table's `335` Jan–Nov historical days), pinning `context_window => 192` below caps history from `352 → 192` (~45% fewer input tokens, and up to ~10× fewer on multi-year histories `>= 2,048` points; on shorter series `<= 192`, omitting `context_window` already fits tightly). Below we backtest that calendar-covariate `TimesFM 3.0` forecast on December (`NULL`-masked targets + `future_covariate_cols => ['is_weekend', 'is_holiday']`) and score deterministically against true actuals with model-free `bigquery-ml/functions/evaluation` (`ML.METRICS(..., task_type => 'regression')`).
+
+```python
+mv_backtest = client.query(f'''
+WITH masked_dec AS (
+  SELECT
+    date,
+    IF(date >= '2024-12-01', NULL, CAST(daily_sales AS FLOAT64)) AS daily_sales,
+    IF(EXTRACT(DAYOFWEEK FROM date) IN (1, 7), 1.0, 0.0) AS is_weekend,
+    IF(date = '2024-12-25', 1.0, 0.0) AS is_holiday
+  FROM `{PROJECT_ID}.{DATASET_ID}.workflow_ts_sales`
+),
+preds AS (
+  SELECT
+    DATE(f.date) AS date,
+    CAST(a.daily_sales AS FLOAT64) AS actual_sales,
+    f.daily_sales.value AS predicted_sales
+  FROM AI.FORECAST(
+    (SELECT * FROM masked_dec),
+    target_cols => ['daily_sales'],
+    timestamp_col => 'date',
+    model => 'TimesFM 3.0',
+    horizon => 31,
+    context_window => 192,
+    future_covariate_cols => ['is_weekend', 'is_holiday']
+  ) AS f
+  JOIN `{PROJECT_ID}.{DATASET_ID}.workflow_ts_sales` AS a
+    ON DATE(f.date) = a.date
+)
+SELECT *
+FROM ML.METRICS(
+  (SELECT actual_sales, predicted_sales FROM preds),
+  task_type => 'regression',
+  actual_col => 'actual_sales',
+  predicted_col => 'predicted_sales'
+)
+''').to_dataframe()
+display(mv_backtest)
 ```
 
 ---
@@ -497,4 +607,62 @@ FROM AI.KEY_DRIVERS(
 ORDER BY contribution DESC
 '''
 client.query(query).to_dataframe()
+```
+
+---
+## Step 6 — Executive synthesis (`AI.AGG` with `NOT NULL OPTIONS` on `gemini-4-neon`) & FinOps audit
+
+Roll up the top `AI.KEY_DRIVERS` segment shifts into a typed executive brief using GA **`gemini-4-neon`** and `output_schema` with **`NOT NULL OPTIONS(description="...")`**, then inspect **`region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats`** (`WHERE statement_type != 'SCRIPT'`) to verify exact billed prompt tokens, candidate tokens, internal `thoughts_token_count`, and `function_stats.num_processed_rows`.
+
+```python
+import time
+
+agg_sql = f"""
+WITH driver_rows AS (
+  SELECT
+    TO_JSON_STRING(STRUCT(
+      ARRAY_TO_STRING(drivers, ', ') AS segment,
+      ROUND(difference, 1) AS revenue_change,
+      ROUND(unexpected_difference, 1) AS unexpected_change,
+      ROUND(contribution, 3) AS contribution
+    )) AS driver_json
+  FROM AI.KEY_DRIVERS(
+    TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_ts_segmented`,
+    metric_col => 'revenue',
+    dimension_cols => ['region', 'product_line'],
+    interest_label_col => 'is_interest',
+    top_k => 8
+  )
+)
+SELECT
+  AI.AGG(
+    driver_json,
+    'Synthesize the main drivers behind the revenue shift and recommend one next investigation.',
+    endpoint => 'gemini-4-neon',
+    output_schema => '''
+      headline STRING NOT NULL OPTIONS(description="Single-sentence executive headline"),
+      top_driver STRING NOT NULL OPTIONS(description="Most impactful region/product segment"),
+      recommended_action STRING NOT NULL OPTIONS(description="Concrete next analytical step")
+    '''
+  ).*
+FROM driver_rows
+"""
+agg_job = client.query(agg_sql, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+display(agg_job.to_dataframe())
+
+# Audit exact billed input, output, and thoughts tokens via INFORMATION_SCHEMA.JOBS.gen_ai_stats
+time.sleep(2)
+finops_df = client.query(f'''
+SELECT
+  (SELECT AS STRUCT fs.function_name, fs.num_processed_rows FROM UNNEST(gen_ai_stats.function_stats) AS fs LIMIT 1).*,
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS output_tokens,
+  es.thoughts_token_count
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id = '{agg_job.job_id}'
+  AND statement_type != 'SCRIPT'
+''').to_dataframe()
+display(finops_df)
 ```

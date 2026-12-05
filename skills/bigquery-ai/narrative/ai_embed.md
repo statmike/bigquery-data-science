@@ -2,20 +2,20 @@
 
 # AI.EMBED — BigQuery AI Functions
 
-`AI.EMBED` is a scalar function that creates text or multimodal embeddings using `gemini-embedding-2` (or other Vertex AI endpoints), or using the built-in `embeddinggemma-300m` model with no Vertex AI charges — no model creation required either way.
+`AI.EMBED` is a scalar function that creates text or multimodal embeddings using `gemini-embedding-2` (or other Vertex AI endpoints), or using built-in in-BigQuery models (`embeddinggemma-300m` **GA**, or long-context `embeddinggemma-2` **Preview**) with zero Agent Platform charges — no model creation required either way.
 
 **When to use it:**
 - You need embeddings for individual values in SELECT, WHERE, or JOIN
 - You want to create text or multimodal embeddings without CREATE MODEL
 - You need to embed a small number of values inline
-- You want zero-cost text embedding using the built-in model (`embeddinggemma-300m`)
+- You want in-BigQuery text/code embedding with zero Agent Platform charges (`embeddinggemma-300m` GA for short text, `embeddinggemma-2` Preview for up to `8,192` tokens)
 
 **Alternatives:**
 - `functions/ai_generate_embedding` (`AI.GENERATE_EMBEDDING`) — TVF for batch embedding, requires CREATE MODEL
 - `functions/ai_similarity` (`AI.SIMILARITY`) — Cosine similarity between two inputs (uses embeddings internally)
 - `functions/vector_search` (`VECTOR_SEARCH`) — Top-K nearest neighbor search on pre-computed embeddings
 
-**Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/rag_pipeline` (RAG Pipeline) | `workflows/multimodal_analysis` (Multimodal Analysis) | `workflows/document_rag` (Document RAG Pipeline) | `workflows/log_analysis` (Log Analysis) | `workflows/catalog_search` (Catalog Search) | `workflows/image_deduplication` (Image Deduplication)
+**Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/rag_pipeline` (RAG Pipeline) | `workflows/multimodal_analysis` (Multimodal Analysis) | `workflows/document_rag` (Document RAG Pipeline) | `workflows/log_analysis` (Log Analysis) | `workflows/catalog_search` (Catalog Search) | `workflows/image_deduplication` (Image Deduplication) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
 **Multimodal:** `gemini-embedding-2` (GA) is the primary unified model for text, images, PDFs, audio, and video via `reference/unstructured-data-infrastructure.md#objectref-and-objectrefruntime-schema-reference` (ObjectRef) (3,072 dimensions by default, reducible via `model_params => JSON '{"outputDimensionality": 768}'`). Legacy `multimodalembedding@001` (1,408 dimensions) also supports images and video.
 
@@ -249,41 +249,61 @@ client.query(query).result()
 client.query(f'SELECT id, text, ARRAY_LENGTH(embedding) AS dims FROM `{PROJECT_ID}.{DATASET_ID}.ai_embed_documents` ORDER BY id').to_dataframe()
 ```
 
-### 6. Built-in model (no Vertex AI charges)
+### 6. Built-in models (no Agent Platform / Vertex AI charges)
 
-Use `model => 'embeddinggemma-300m'` for zero-cost text embedding. Data stays in BigQuery and uses BQ compute slots — no Vertex AI endpoint call, no connection needed, no per-token billing. Returns 768-dimension vectors.
+BigQuery includes two built-in text embedding models via the `model =>` argument — data stays inside BigQuery with **no connection and no Agent Platform setup**:
 
-This is ideal for cost-sensitive workloads or when you want to avoid Vertex AI dependencies entirely.
+| Built-in Model | Status | Dims | Context Window | Billing & Parameters |
+|---|---|---|---|---|
+| `embeddinggemma-300m` | **GA** (`2026-11-24`) | `768` | `2,048` tokens (best for `<= 128` tokens) | BigQuery slots only (no per-token billing); accepts `task_type` |
+| `embeddinggemma-2` | **Preview** (`2026-11-23`) | `768` | **`8,192` tokens** (long text & code) | BigQuery compute + model input tokens (logged in `gen_ai_stats`); **rejects `task_type`** |
 
-> **Note:** `embeddinggemma-300m` is in Preview. When using `model`, you cannot specify `endpoint`, `title`, `model_params`, or `connection_id`.
+> **Gotcha (verified live):** Neither built-in model allows `endpoint`, `title`, `model_params`, or `connection_id`. In addition, **`embeddinggemma-2` rejects `task_type`** (`400 task_type is not supported for model embeddinggemma-2.`), whereas `embeddinggemma-300m` accepts `task_type`.
 
 ```python
+from google.api_core.exceptions import BadRequest
+
+# Embed short text and a ~4,500-token long document directly in BigQuery
 query = """
+WITH samples AS (
+  SELECT 'short' AS label, 'BigQuery is a serverless enterprise data warehouse.' AS txt
+  UNION ALL
+  SELECT 'long (~22.5k chars)', REPEAT('BigQuery SQL machine learning and long-document embedding pipelines. ', 325)
+)
 SELECT
-  text,
-  ARRAY_LENGTH((AI.EMBED(
-    content => text,
-    model => 'embeddinggemma-300m'
-  )).result) AS embedding_dimensions
-FROM UNNEST(['BigQuery is a data warehouse.', 'Cloud computing scales on demand.']) AS text
+  label,
+  LENGTH(txt) AS char_len,
+  ARRAY_LENGTH((AI.EMBED(content => txt, model => 'embeddinggemma-300m')).result) AS gemma_300m_dims,
+  ARRAY_LENGTH((AI.EMBED(content => txt, model => 'embeddinggemma-2')).result) AS gemma_2_dims
+FROM samples
 """
-client.query(query).to_dataframe()
+job = client.query(query)
+display(job.to_dataframe())
+
+# Live check: embeddinggemma-2 rejects task_type (unlike embeddinggemma-300m)
+try:
+    client.query(
+        "SELECT AI.EMBED('hello world', model => 'embeddinggemma-2', task_type => 'RETRIEVAL_DOCUMENT')"
+    ).result()
+except BadRequest as e:
+    print('embeddinggemma-2 + task_type error:', e.message)
 ```
 
 ### 7. Comparing embedding models
 
 `AI.EMBED` supports multiple embedding models with different dimensions, capabilities, and parameter support:
 
-| Model | Param | Type | Default Dims | Notes |
-|-------|-------|------|--------------|-------|
-| `gemini-embedding-2` | `endpoint` | Vertex AI unified text + multimodal (images, PDFs, audio, video) | 3072 | Primary GA model; task-agnostic (rejects `task_type`/`title`); reducible via `{"outputDimensionality": 768}` |
-| `gemini-embedding-001` | `endpoint` | Vertex AI text | 3072 | Legacy multilingual text model; accepts `task_type` and `title` |
-| `text-embedding-005` | `endpoint` | Vertex AI text | 768 | Legacy text model; accepts `task_type` and `title` |
-| `embeddinggemma-300m` | `model` | Built-in text | 768 | Zero Vertex AI charges (BQ slots only) |
+| Model | Param | Status | Type | Default Dims | Context | Notes |
+|---|---|---|---|---|---|---|
+| `gemini-embedding-2` | `endpoint` | GA | Vertex AI unified text + multimodal (images, PDFs, audio, video) | `3,072` | `8,192` | Primary GA model; task-agnostic (rejects `task_type`/`title`); reducible via `{"outputDimensionality": 768}` |
+| `gemini-embedding-001` | `endpoint` | GA | Vertex AI text | `3,072` | `2,048` | Legacy multilingual text model; accepts `task_type` and `title` |
+| `text-embedding-005` | `endpoint` | GA | Vertex AI text | `768` | `2,048` | Legacy text model; accepts `task_type` and `title` |
+| `embeddinggemma-2` | `model` | Preview | Built-in long text & code | `768` | `8,192` | Zero Agent Platform charges (BQ compute + input tokens); rejects `task_type` |
+| `embeddinggemma-300m` | `model` | **GA** | Built-in short text | `768` | `2,048` | Zero Agent Platform charges and zero token billing (BQ slots only); accepts `task_type` |
 
 ```python
 query = """
-SELECT 'gemini-embedding-2 (primary)' AS model,
+SELECT 'gemini-embedding-2 (primary GA)' AS model,
   ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', endpoint => 'gemini-embedding-2')).result) AS dims
 UNION ALL
 SELECT 'gemini-embedding-001',
@@ -292,7 +312,10 @@ UNION ALL
 SELECT 'text-embedding-005',
   ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', endpoint => 'text-embedding-005')).result)
 UNION ALL
-SELECT 'embeddinggemma-300m (built-in)',
+SELECT 'embeddinggemma-2 (built-in Preview, 8192 ctx)',
+  ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', model => 'embeddinggemma-2')).result)
+UNION ALL
+SELECT 'embeddinggemma-300m (built-in GA, 2048 ctx)',
   ARRAY_LENGTH((AI.EMBED(content => 'BigQuery is a data warehouse', model => 'embeddinggemma-300m')).result)
 """
 client.query(query).to_dataframe()

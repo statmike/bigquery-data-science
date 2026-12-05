@@ -57,6 +57,13 @@ _SYMBOL_ALIASES: Mapping[str, str] = MappingProxyType(
         "TRANSLATION_LLM": "AI.TRANSLATE",
         "TLLM": "AI.TRANSLATE",
         "NMT": "AI.TRANSLATE",
+        "AI_RANK": "AI.RANK",
+        "AIRANK": "AI.RANK",
+        "RANK": "AI.RANK",
+        "RERANK": "AI.RANK",
+        "SEMANTIC_RANKER": "AI.RANK",
+        "CREATE_AI_INDEX": "AI.SEARCH",
+        "AI_INDEX": "AI.SEARCH",
     }
 )
 
@@ -102,6 +109,19 @@ _FALLBACK_PREREQUISITES: Mapping[str, Mapping[str, str]] = MappingProxyType(
                 "Reservation Required": "On-demand OK",
                 "Status": "GA",
                 "Walkthrough": "bigquery-ai/narrative/ai_translate.md",
+            }
+        ),
+        "AI.RANK": MappingProxyType(
+            {
+                "Symbol": "`AI.RANK`",
+                "Skill": "`bigquery-ai`",
+                "Category": "Cross-Encoder Semantic Reranking TVF",
+                "Connection Required": (
+                    "EUC only (`discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`)"
+                ),
+                "Reservation Required": "On-demand OK",
+                "Status": "GA",
+                "Walkthrough": "bigquery-ai/narrative/ai_rank.md",
             }
         ),
     }
@@ -164,6 +184,21 @@ _FALLBACK_GOTCHAS: Mapping[str, tuple[str, ...]] = MappingProxyType(
                 "is required."
             ),
         ),
+        "AI.RANK": (
+            (
+                "**`AI.RANK` requires Discovery Engine EUC (`roles/discoveryengine.viewer`)**: "
+                "Enable `discoveryengine.googleapis.com` and grant `roles/discoveryengine.viewer` "
+                "to the caller identity — `AI.RANK` is EUC-only (no `connection_id` or "
+                "`CREATE MODEL`) and emits `gen_ai_stats = NULL` (billed via Discovery Engine)."
+            ),
+            (
+                "**`AI.RANK` reserved columns (`rank`, `score`) & silent `NULL`/`''` drops**: "
+                "Input relations containing columns named `rank` or `score` (case-insensitive) "
+                "fail at analysis time (alias Stage 1 rank as `vector_rank`), rows with `NULL` "
+                "or `''` text are silently omitted, and scores (`0.0–1.0`) are uncalibrated "
+                "across queries (bound results with `top_n`, not a hard score cutoff)."
+            ),
+        ),
     }
 )
 
@@ -214,6 +249,23 @@ _FALLBACK_SYNTAX: Mapping[str, tuple[str, str]] = MappingProxyType(
                 "```\n"
                 "- **Type:** Scalar function (GA); `model` supports `'nmt'` (default) "
                 "or `'translation-llm'`."
+            ),
+        ),
+        "AI.RANK": (
+            "bigquery-ai/syntax/airank.md",
+            (
+                "# `AI.RANK`\n\n"
+                "```sql\n"
+                "AI.RANK(\n"
+                "  { TABLE input_table | (query_statement) },\n"
+                "  'column_to_rank',\n"
+                "  'query_value'\n"
+                "  [, top_n => TOP_N]\n"
+                "  [, model => 'semantic-ranker-default@latest']\n"
+                ")\n"
+                "```\n"
+                "- **Type:** Table-valued function (GA); cross-encoder reranker via "
+                "Discovery Engine EUC (`roles/discoveryengine.viewer`)."
             ),
         ),
     }
@@ -274,6 +326,40 @@ _DRIVER_KEYWORDS: tuple[str, ...] = (
     "get_insights",
 )
 
+_GOVERNANCE_FINOPS_KEYWORDS: tuple[str, ...] = (
+    "finops",
+    "gen_ai_stats",
+    "thoughts_token_count",
+    "cost_optimization_stats",
+    "token quota",
+    "token quotas",
+    "genai token quota",
+    "control-genai-costs",
+    "connectionuser",
+    "connection user",
+    "bigquery.connections.use",
+    "authorized view",
+    "aiplatform.user",
+    "iam isolation",
+    "iam lockdown",
+    "least privilege",
+    "least-privilege",
+    "org policy",
+    "org policies",
+    "organization policy",
+    "organization policies",
+    "disable_on_demand_billing",
+    "reservation_override_mode",
+    "iceberg rls",
+    "row_access_policies",
+    "storage api v1beta1",
+    "chargeback",
+    "cost attribution",
+    "spend cap",
+    "budget cap",
+    "governance",
+)
+
 _EMBEDDING_KEYWORDS: tuple[str, ...] = (
     "embed",
     "embedding",
@@ -284,11 +370,19 @@ _EMBEDDING_KEYWORDS: tuple[str, ...] = (
     "rag",
     "similarity",
     "sku",
+    "rerank",
+    "reranking",
+    "reranker",
+    "ai.rank",
+    "ai index",
+    "create ai index",
     "ai.embed",
     "ai.similarity",
     "ai.search",
     "vector_search",
     "embeddinggemma",
+    "embeddinggemma-2",
+    "embeddinggemma-300m",
     "gemini-embedding-2",
     "gemini-embedding-001",
 )
@@ -978,6 +1072,60 @@ def triage_task(
     _ = skills_dir if skills_dir is not None else get_skills_dir()
     text = query.strip().lower()
 
+    if _matches_any(text, _GOVERNANCE_FINOPS_KEYWORDS):
+        return TriageResult(
+            query=query,
+            category="Enterprise Governance, Least-Privilege IAM & FinOps Controls",
+            recommended_skill="bigquery-mlops",
+            recommended_skills=["bigquery-mlops", "bigquery-ai", "bigquery-ml"],
+            primary_options=[
+                (
+                    "Least-privilege connection IAM isolation: withhold "
+                    "`roles/aiplatform.user` from human analysts, grant "
+                    "`roles/bigquery.connectionUser` at the specific connection level via "
+                    "REST `:setIamPolicy` (preserving `etag`), and account for EUC-only "
+                    "functions (`AI.TRANSLATE`, `AI.RANK`, `AI.SEARCH(..., rerank => TRUE)`) "
+                    "and the Authorized View `bigquery.connections.use` boundary"
+                ),
+                (
+                    "FinOps observability & hard spend caps: query "
+                    "`INFORMATION_SCHEMA.JOBS.gen_ai_stats` (filtering "
+                    "`statement_type != 'SCRIPT'` and auditing `thoughts_token_count` + "
+                    "`cost_optimization_stats`), configure daily GenAI token quotas "
+                    "(`GenAiInputTokensPerDay` / `GenAiOutputTokensPerUserPerDay`), and "
+                    "enforce `reservation_override_mode = 'DISALLOWED'` + "
+                    "`disable_on_demand_billing = TRUE` (GA)"
+                ),
+                (
+                    "Model & lakehouse governance: Custom Organization Policies on "
+                    "`bigquery.googleapis.com/Model` (Preview — governs `CREATE/ALTER MODEL`, "
+                    "not inline `AI.*`), Lakehouse Iceberg RLS/CLS & dynamic data masking "
+                    "(GA `2026-11-18`), Dataform `preserveGovernanceControls: true` (GA), "
+                    "and Storage API `v1beta1` -> `v1` migration (shutdown `2027-08-31`)"
+                ),
+            ],
+            head_to_head=(
+                "Authorized Views delegate table read access only — probed live "
+                "`2026-12-01`, an Authorized View wrapping `AI.GENERATE` with "
+                "`connection_id => ...` fails with `403 bigquery.connections.use` "
+                "unless callers hold connection-scoped `roles/bigquery.connectionUser` "
+                "(or results are pre-materialized into a governed table behind the "
+                "view). Custom Org Policies on `bigquery.googleapis.com/Model` govern "
+                "`CREATE MODEL` only; pair them with connection IAM and daily GenAI "
+                "token quotas to govern zero-DDL inline `AI.*` calls."
+            ),
+            prerequisites=(
+                "Inspect `skills/bigquery-mlops/reference/governance-iam-and-finops.md` "
+                "for `etag`-safe connection REST IAM templates, `gen_ai_stats` chargeback "
+                "SQL, and reservation billing DDL."
+            ),
+            next_steps=[
+                "Inspect `skills/bigquery-mlops/reference/governance-iam-and-finops.md`",
+                "Inspect `skills/bigquery-data-science/reference/namespace-matrix.md`",
+                "Read walkthrough `skills/bigquery-ai/narrative/enterprise_search_rerank.md`",
+            ],
+        )
+
     if _matches_any(text, _DECOMPOSITION_KEYWORDS):
         return TriageResult(
             query=query,
@@ -1004,7 +1152,7 @@ def triage_task(
             ),
             prerequisites=(
                 "Model-free TVFs (`ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`): "
-                "no `CREATE MODEL`, no connection, no reservation (Preview)."
+                "no `CREATE MODEL`, no connection, no reservation (GA `2026-11-24`)."
             ),
             next_steps=[
                 "Inspect `skills/bigquery-ml/reference/unsupervised-and-specialized.md`",
@@ -1149,22 +1297,25 @@ def triage_task(
     if _matches_any(text, _EMBEDDING_KEYWORDS):
         return TriageResult(
             query=query,
-            category="Embeddings, Vector Search & Hybrid Retrieval",
+            category="Embeddings, Vector Search, AI Indexes & Cross-Encoder Reranking",
             recommended_skill="bigquery-ai",
             recommended_skills=["bigquery-ai", "bigquery-ml", "bigquery-mlops"],
             primary_options=[
                 (
                     "Text/multimodal embeddings & similarity: `AI.EMBED` (GA scalar; "
-                    "`endpoint => 'gemini-embedding-2'` or `model => 'embeddinggemma-300m'` "
-                    "Preview), `AI.SIMILARITY` (GA scalar; `endpoint => 'gemini-embedding-2'` "
-                    "or `model => 'embeddinggemma-300m'` Preview), "
+                    "`endpoint => 'gemini-embedding-2'`, GA `model => 'embeddinggemma-300m'` "
+                    "BQ-only `$0` Vertex, or Preview `model => 'embeddinggemma-2'` 8,192 ctx), "
+                    "`AI.SIMILARITY` (GA scalar; `endpoint => 'gemini-embedding-2'` "
+                    "or GA `model => 'embeddinggemma-300m'`), "
                     "`AI.GENERATE_EMBEDDING` (GA TVF), and `AI.CHUNK_DOCUMENT` "
                     "(GA layout-aware document chunking TVF for RAG) in `bigquery-ai`"
                 ),
                 (
-                    "Search & hybrid retrieval: `VECTOR_SEARCH` "
-                    "(with `lexical_search_columns`) and `AI.SEARCH` "
-                    "(with `mode => 'HYBRID'`) in `bigquery-ai`"
+                    "Search, AI indexes & Stage 2 reranking: `VECTOR_SEARCH` "
+                    "(with `lexical_search_columns`), `AI.SEARCH` "
+                    "(with `mode => 'HYBRID'`, GA `rerank => TRUE`, or Preview "
+                    "`CREATE AI INDEX ... (AUTO COLUMNS)`), and standalone GA `AI.RANK` "
+                    "(`semantic-ranker-default@latest`) in `bigquery-ai`"
                 ),
                 (
                     "Structured/tabular embeddings: `PCA`, `AUTOENCODER`, "
@@ -1177,27 +1328,32 @@ def triage_task(
                 "uses RRF (`distance = 1 - (1/(60 + rank_vector) + 1/(61 + rank_lexical))`) "
                 "over a candidate pool of `10 * top_k` semantic rows, so retrieving a row "
                 "at semantic rank R requires `top_k >= R/10` (and higher below R=500). "
-                "For document RAG, chunk files first with GA `AI.CHUNK_DOCUMENT` "
-                "(auto-provisioned `bq-created-layout-parser`, no `CREATE MODEL`), "
-                "or parse once with `AI.PARSE_DOCUMENT(..., options => "
+                "Add Stage 2 cross-encoder reranking with GA `AI.RANK` (over Stage 1 "
+                "`VECTOR_SEARCH` candidates; alias `ROW_NUMBER()` as `vector_rank`, never "
+                "`rank`/`score`) or `AI.SEARCH(..., rerank => TRUE)`. `CREATE AI INDEX` "
+                "(Preview) is mutually exclusive with `CREATE VECTOR INDEX` and autonomous "
+                "generated embedding columns. For document RAG, chunk files first with GA "
+                "`AI.CHUNK_DOCUMENT`, or parse once with `AI.PARSE_DOCUMENT(..., options => "
                 'JSON \'{"schema": "raw-docai"}\')` '
                 "and pass `parsed_document` into `AI.CHUNK_DOCUMENT` to tune `chunk_size`."
             ),
             prerequisites=(
-                "`AI.EMBED` and `AI.SIMILARITY` with `model => 'embeddinggemma-300m'` "
-                "(Preview) require no connection; Vertex AI embedding endpoints "
-                "(such as `endpoint => 'gemini-embedding-2'`) use "
+                "`AI.EMBED` with `model => 'embeddinggemma-300m'` (GA) or `'embeddinggemma-2'` "
+                "(Preview; rejects `task_type`) and `CREATE AI INDEX` require no connection; "
+                "`AI.RANK` and `AI.SEARCH(..., rerank => TRUE)` require EUC "
+                "`discoveryengine.googleapis.com` + `roles/discoveryengine.viewer` (no "
+                "`connection_id`). Vertex AI embedding endpoints (`gemini-embedding-2`) use "
                 "`roles/aiplatform.user` for multimodal or >48h jobs. Inside VPC-SC, "
-                "pass 1-arg `OBJ.MAKE_REF('gs://...')` with end-user credentials "
-                "(connection-backed `ObjectRef` HTTP links are rejected). "
+                "pass 1-arg `OBJ.MAKE_REF('gs://...')` with EUC. "
                 "`ALTER VECTOR INDEX` requires an `ENTERPRISE` `BACKGROUND` reservation."
             ),
             next_steps=[
                 "Inspect `skills/bigquery-ai/reference/embeddings-and-search.md`",
                 (
                     "Run `bigquery-data-science lookup VECTOR_SEARCH`, "
-                    "`bigquery-data-science lookup AI.EMBED`, and "
-                    "`bigquery-data-science lookup AI.CHUNK_DOCUMENT`"
+                    "`bigquery-data-science lookup AI.SEARCH`, "
+                    "`bigquery-data-science lookup AI.RANK`, and "
+                    "`bigquery-data-science lookup AI.EMBED`"
                 ),
             ],
         )
@@ -1351,9 +1507,9 @@ def triage_task(
                 ),
                 (
                     "Managed prompt-engineered functions (GA): `AI.IF` (`optimization_mode` "
-                    "& `embeddings` Preview), `AI.SCORE` (GA), `AI.CLASSIFY` "
-                    "(`optimization_mode` & `embeddings` Preview), `AI.AGG` (GA, "
-                    "including `output_schema => '...'` up to 10,000 output tokens/group), "
+                    "GA), `AI.SCORE` (GA), `AI.CLASSIFY` (`optimization_mode` GA, single & "
+                    "multi-label `MINIMIZE_COST`), `AI.AGG` (GA, including `output_schema` "
+                    "`NOT NULL OPTIONS(description=...)` up to 10,000 output tokens/group), "
                     "and `AI.TRANSLATE` (GA) in `bigquery-ai`"
                 ),
             ],
@@ -1406,14 +1562,15 @@ def triage_task(
             ),
         ],
         head_to_head=(
-            "Choose trained `bigquery-ml` models when you need reproducible predictions, "
-            "> 50 feature columns, > 10 classes, > ~8,000 training rows, p-values/weights "
+            "Choose trained `bigquery-ml` models when you need > 128 feature columns, "
+            "> 10 classes, > 80,000 sampled training rows, p-values/weights "
             "(`ML.ADVANCED_WEIGHTS`), or an exportable model artifact (`xgboost_version = '2.1'`). "
-            "Choose `AI.PREDICT` (TabFM) for instant zero-training baselines on small "
-            "tables (<= 50 features, <= 10 classes), noting its predictions are "
-            "non-deterministic across runs and token-based pricing (`$0.05/1M` input "
-            "tokens, `$0.20/1M` output tokens) takes effect `2026-11-17` — materialize "
-            "`AI.PREDICT` outputs once and score them deterministically with `ML.METRICS`."
+            "Choose `AI.PREDICT` (TabFM 1.1, upgraded `2026-11-23`) for fast (`~1-2s`), "
+            "bit-identical zero-training baselines (`<= 128` features, `<= 10` classes, "
+            "`<= 80,000` sampled rows), noting token-based pricing (`$0.05/1M` input "
+            "tokens, `$0.20/1M` output tokens, `4x` ensemble in `gen_ai_stats`) is active "
+            "since `2026-11-17` — materialize `AI.PREDICT` outputs once and score them "
+            "deterministically with `ML.METRICS` instead of paying twice via `AI.EVALUATE`."
         ),
         prerequisites=(
             "Neither trained `LINEAR_REG`/`LOGISTIC_REG`/`BOOSTED_TREE_*` models nor "
@@ -1456,6 +1613,11 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "bq_pipelines": "bigquery_pipelines",
         "studio_pipelines": "bigquery_pipelines",
         "bigquery_workflows": "bigquery_pipelines",
+        "rank": "ai_rank",
+        "rerank": "ai_rank",
+        "semantic_ranker": "ai_rank",
+        "enterprise_search": "enterprise_search_rerank",
+        "ai_index": "ai_search",
     }
 )
 
@@ -1673,8 +1835,37 @@ _GEMINI_EMB2_PIN_RE = re.compile(
     r"\b(?:endpoint|model)\s*(?:=>|=)\s*['\"]gemini-embedding-2['\"]",
     re.IGNORECASE,
 )
+_EMBEDDINGGEMMA_2_PIN_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)\s*['\"]embeddinggemma-2['\"]",
+    re.IGNORECASE,
+)
+_TASK_TYPE_ARG_RE = re.compile(
+    r"\btask_type\s*(?:=>|=)|\bAS\s+task_type\b|['\"]task_type['\"]\s*:",
+    re.IGNORECASE,
+)
 _GEMINI_4_PIN_RE = re.compile(
-    r"\b(?:endpoint|model)\s*(?:=>|=)\s*['\"]gemini-4-(?:argon|carbon|hydrogen)['\"]",
+    r"\b(?:endpoint|model)\s*(?:=>|=)\s*['\"]gemini-4-(?:argon|carbon|hydrogen|neon)['\"]",
+    re.IGNORECASE,
+)
+_CREATE_AI_INDEX_TABLE_RE = re.compile(
+    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?AI\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`[^`]+`|[A-Za-z0-9_.-]+)\s+ON\s+(`[^`]+`|[A-Za-z0-9_.-]+)",
+    re.IGNORECASE,
+)
+_CREATE_VECTOR_INDEX_TABLE_RE = re.compile(
+    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?VECTOR\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`[^`]+`|[A-Za-z0-9_.-]+)\s+ON\s+(`[^`]+`|[A-Za-z0-9_.-]+)",
+    re.IGNORECASE,
+)
+_CREATE_AUTONOMOUS_EMB_TABLE_RE = re.compile(
+    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+    r"(`[^`]+`|[A-Za-z0-9_.-]+)\s*\([\s\S]*?\bGENERATED\s+ALWAYS\s+AS\s*\([\s\S]*?\bAI\.EMBED\s*\(",
+    re.IGNORECASE,
+)
+_AI_RANK_RESERVED_COL_RE = re.compile(
+    r"\bAS\s+(?:rank|score)\b",
+    re.IGNORECASE,
+)
+_AI_SEARCH_RERANK_TRUE_RE = re.compile(
+    r"\brerank\s*(?:=>|=)\s*TRUE\b",
     re.IGNORECASE,
 )
 _GEMINI_4_THINKING_BUDGET_RE = re.compile(
@@ -2064,7 +2255,14 @@ def review_sql(
         allowed_models = (
             load_allow_list(allow_file, "bigquery-ai")
             | load_allow_list(allow_file, "bigquery-ml")
-            | {"gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"}
+            | {
+                "gemini-4-neon",
+                "gemini-4-hydrogen",
+                "gemini-4-carbon",
+                "gemini-4-argon",
+                "embeddinggemma-2",
+                "semantic-ranker-default@latest",
+            }
         )
         raw_allow = json.loads(allow_file.read_text(encoding="utf-8"))
         if isinstance(raw_allow.get("deprecated"), dict):
@@ -2113,7 +2311,11 @@ def review_sql(
 
     emb2_handles: set[str] = set()
     gemini4_handles: set[str] = set()
+    ai_index_tables: set[str] = set()
+    vector_index_tables: set[str] = set()
+    autonomous_emb_tables: set[str] = set()
     emitted_emb2_warn = False
+    emitted_gemma2_warn = False
     emitted_gemini4_warn = False
     emitted_parse_chunk_warn = False
     stmt_start = 0
@@ -2124,6 +2326,16 @@ def review_sql(
         stmt_start = sep_match.end()
         if not stmt_masked.strip():
             continue
+
+        ai_idx_match = _CREATE_AI_INDEX_TABLE_RE.search(stmt_masked)
+        if ai_idx_match is not None:
+            ai_index_tables.add(ai_idx_match.group(1).strip("`").strip().lower())
+        vec_idx_match = _CREATE_VECTOR_INDEX_TABLE_RE.search(stmt_masked)
+        if vec_idx_match is not None:
+            vector_index_tables.add(vec_idx_match.group(1).strip("`").strip().lower())
+        auto_emb_match = _CREATE_AUTONOMOUS_EMB_TABLE_RE.search(stmt_masked)
+        if auto_emb_match is not None:
+            autonomous_emb_tables.add(auto_emb_match.group(1).strip("`").strip().lower())
 
         create_match = _CREATE_MODEL_HANDLE_RE.search(stmt_masked)
         if create_match is not None:
@@ -2185,6 +2397,28 @@ def review_sql(
                     )
                 )
 
+        if (
+            not emitted_gemma2_warn
+            and _EMBEDDINGGEMMA_2_PIN_RE.search(stmt_raw) is not None
+            and _TASK_TYPE_ARG_RE.search(stmt_raw) is not None
+        ):
+            emitted_gemma2_warn = True
+            findings.append(
+                ReviewFinding(
+                    severity="WARNING",
+                    rule="EMBEDDINGGEMMA_2_TASK_TYPE",
+                    message=(
+                        "`model => 'embeddinggemma-2'` (Preview) rejects `task_type` "
+                        "(`400 task_type is not supported for model embeddinggemma-2.`)."
+                    ),
+                    remediation=(
+                        "Omit `task_type` when using `model => 'embeddinggemma-2'` "
+                        "(8,192-token context), or switch to GA `model => 'embeddinggemma-300m'` "
+                        "or `endpoint => 'gemini-embedding-001'` when `task_type` is needed."
+                    ),
+                )
+            )
+
         uses_gemini4 = _GEMINI_4_PIN_RE.search(stmt_raw) is not None
         if not uses_gemini4 and gemini4_handles:
             for ref_match in _MODEL_REF_RE.finditer(stmt_masked):
@@ -2206,11 +2440,11 @@ def review_sql(
                         severity="WARNING",
                         rule="GEMINI_4_THINKING_BUDGET",
                         message=(
-                            "Gemini 4 endpoints (`gemini-4-argon`, `gemini-4-carbon`, "
-                            "`gemini-4-hydrogen`) use `thinking_level` (`'LOW'`, `'MEDIUM'`, "
-                            "or `'HIGH'`) instead of `thinking_budget`, and BigQuery's SQL "
-                            "`model_params` validator rejects `'MINIMAL'` and `'XHIGH'` "
-                            "with HTTP 400."
+                            "Gemini 4 endpoints (`gemini-4-neon`, `gemini-4-argon`, "
+                            "`gemini-4-carbon`, `gemini-4-hydrogen`) use `thinking_level` "
+                            "(`'LOW'`, `'MEDIUM'`, or `'HIGH'`) instead of "
+                            "`thinking_budget`, and BigQuery's SQL `model_params` "
+                            "validator rejects `'MINIMAL'` and `'XHIGH'` with HTTP 400."
                         ),
                         remediation=(
                             'Use `model_params => JSON \'{"generation_config": '
@@ -2555,22 +2789,109 @@ def review_sql(
                 )
             )
 
+    conflicting_ai_index = ai_index_tables & (vector_index_tables | autonomous_emb_tables)
+    if conflicting_ai_index:
+        table_list = ", ".join(sorted(conflicting_ai_index))
+        findings.append(
+            ReviewFinding(
+                severity="WARNING",
+                rule="AI_INDEX_MUTUAL_EXCLUSIVITY",
+                message=(
+                    f"`CREATE AI INDEX` on `{table_list}` conflicts with "
+                    "`CREATE VECTOR INDEX` or an autonomous `GENERATED ALWAYS AS "
+                    "(AI.EMBED(...))` column on the same base table."
+                ),
+                remediation=(
+                    "Choose one indexing strategy per table: either `CREATE AI INDEX` "
+                    "(Preview, zero generated column) OR an explicit embedding column "
+                    "+ `CREATE VECTOR INDEX` (use a separate table to benchmark both)."
+                ),
+            )
+        )
+
+    if "AI.RANK" in detected:
+        rank_calls = _iter_function_call_args(masked, "AI.RANK")
+        rank_top_calls = [_top_level_call_args(c) for c in rank_calls]
+        if any(_CONNECTION_ID_ARG_RE.search(c) for c in rank_top_calls):
+            findings.append(
+                ReviewFinding(
+                    severity="ERROR",
+                    rule="AI_RANK_CONNECTION_ID",
+                    message=(
+                        "`AI.RANK` does not accept `connection_id` (executes strictly "
+                        "under End-User Credentials via Discovery Engine)."
+                    ),
+                    remediation=(
+                        "Remove `connection_id => ...` from `AI.RANK(...)`, enable "
+                        "`discoveryengine.googleapis.com`, and grant "
+                        "`roles/discoveryengine.viewer` to the caller."
+                    ),
+                )
+            )
+        if any(_AI_RANK_RESERVED_COL_RE.search(c) for c in rank_calls):
+            findings.append(
+                ReviewFinding(
+                    severity="WARNING",
+                    rule="AI_RANK_RESERVED_COLUMN",
+                    message=(
+                        "`AI.RANK` rejects input columns named `rank` or `score` "
+                        "(case-insensitive) because it outputs those column names."
+                    ),
+                    remediation=(
+                        "Rename input columns (e.g., `ROW_NUMBER() OVER (...) AS "
+                        "vector_rank`) before passing the subquery into `AI.RANK`."
+                    ),
+                )
+            )
+        findings.append(
+            ReviewFinding(
+                severity="INFO",
+                rule="AI_RANK_PREREQ",
+                message=(
+                    "`AI.RANK` (GA) uses End-User Credentials (`discoveryengine.googleapis.com` "
+                    "+ `roles/discoveryengine.viewer`), silently drops `NULL`/`''` rows, "
+                    "and returns uncalibrated `score` values (`gen_ai_stats` is `NULL`)."
+                ),
+                remediation=(
+                    "Ensure the caller has `roles/discoveryengine.viewer`, filter non-empty "
+                    "text inputs if row preservation matters, and bound results with `top_n`."
+                ),
+            )
+        )
+    elif "AI.SEARCH" in detected and any(
+        _AI_SEARCH_RERANK_TRUE_RE.search(c) for c in _iter_function_call_args(masked, "AI.SEARCH")
+    ):
+        findings.append(
+            ReviewFinding(
+                severity="INFO",
+                rule="AI_RANK_PREREQ",
+                message=(
+                    "`AI.SEARCH(..., rerank => TRUE)` (GA) requires End-User Credentials "
+                    "with `discoveryengine.googleapis.com` + `roles/discoveryengine.viewer` "
+                    "and a single named `STRING` column (3-arg form)."
+                ),
+                remediation=(
+                    "Grant `roles/discoveryengine.viewer` to callers and bound reranked "
+                    'results with `top_k` and `options => \'{"reranker": {"num_candidates": N}}\'`.'
+                ),
+            )
+        )
+
     if "AI.PREDICT" in detected:
         findings.append(
             ReviewFinding(
                 severity="INFO",
                 rule="AI_PREDICT_RESERVATION_REMINDER",
                 message=(
-                    "`AI.PREDICT` (TabFM, Preview) moves to token-based pricing "
+                    "`AI.PREDICT` (TabFM 1.1, Preview) has active token-based pricing "
                     "effective 2026-11-17 ($0.05/1M input tokens, $0.20/1M output "
-                    "tokens; note syntax docs still list stale 10/30/2026) and hits "
-                    "~8,000-row on-demand memory limits."
+                    "tokens; 4x ensemble in `gen_ai_stats`) with limits of 80,000 "
+                    "sampled training rows, 128 feature columns, and 10 classes."
                 ),
                 remediation=(
-                    "Materialize `AI.PREDICT` outputs once rather than re-running, "
-                    "keep training context <= ~8,000 rows (<= 50 features, <= 10 "
-                    "classes) on on-demand compute, and size context rows for token "
-                    "billing starting 2026-11-17."
+                    "Materialize `AI.PREDICT` outputs once and score with `ML.METRICS` "
+                    "rather than paying twice via `AI.EVALUATE`, and size training rows "
+                    "for active token billing."
                 ),
             )
         )

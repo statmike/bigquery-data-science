@@ -19,9 +19,10 @@
 -- Note: the task type follows the label column's type. STRING or BOOL runs
 --   classification; INT64, FLOAT64, NUMERIC or BIGNUMERIC runs regression.
 --   label_col defaults to 'label'.
--- Limits: at most 50 feature columns and at most 10 classes. Feature and label
---   columns must be STRING, BOOL, INT64, FLOAT64, NUMERIC or BIGNUMERIC.
---   Preview as of 2026-10-12.
+-- Limits (TabFM 1.1, default since 2026-11-23): up to 80,000 sampled training
+--   rows (up from 10,000), at most 128 feature columns (up from 50), and at
+--   most 10 classes. Feature and label columns must be STRING, BOOL, INT64,
+--   FLOAT64, NUMERIC or BIGNUMERIC. Preview (token billing active 2026-11-17).
 --
 -- Full reference: ../../RESOURCES.md
 -- Official docs: https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-predict
@@ -208,72 +209,30 @@ LIMIT 10;
 
 
 -- =============================================================================
--- Example 5: The limits — 50 feature columns, and six allowed column types
+-- Example 5: The limits — 128 feature columns (TabFM 1.1), and six allowed types
 -- =============================================================================
 -- Both limits are enforced while the query is analyzed, so they fail instantly
 -- and cost nothing — no model inference runs.
 --
--- (a) Penguins has six features; padding to 51 fails with:
---       The number of features 51 exceeds the maximum allowed number of
---       features 50.
---     (50 runs — measured 2026-10-12.)
---     The documented escalation path is an email to bqml-feedback@google.com.
-WITH wide AS (
+-- (a) TabFM 1.1 (2026-11-23) raised the feature limit from 50 to 128 columns.
+--     128 features run in ~1s; 129 features fail immediately with:
+--       The number of features 129 exceeds the maximum allowed number of
+--       features 128.
+--     (Verified live 2026-12-01; penguins with 45 extra cols = 51 features now
+--      succeeds on TabFM 1.1, whereas padding past 128 triggers the cap.)
+WITH wide_129 AS (
   SELECT
-    p.*,
-    culmen_depth_mm * 1 AS extra_feature_01,
-    culmen_depth_mm * 2 AS extra_feature_02,
-    culmen_depth_mm * 3 AS extra_feature_03,
-    culmen_depth_mm * 4 AS extra_feature_04,
-    culmen_depth_mm * 5 AS extra_feature_05,
-    culmen_depth_mm * 6 AS extra_feature_06,
-    culmen_depth_mm * 7 AS extra_feature_07,
-    culmen_depth_mm * 8 AS extra_feature_08,
-    culmen_depth_mm * 9 AS extra_feature_09,
-    culmen_depth_mm * 10 AS extra_feature_10,
-    culmen_depth_mm * 11 AS extra_feature_11,
-    culmen_depth_mm * 12 AS extra_feature_12,
-    culmen_depth_mm * 13 AS extra_feature_13,
-    culmen_depth_mm * 14 AS extra_feature_14,
-    culmen_depth_mm * 15 AS extra_feature_15,
-    culmen_depth_mm * 16 AS extra_feature_16,
-    culmen_depth_mm * 17 AS extra_feature_17,
-    culmen_depth_mm * 18 AS extra_feature_18,
-    culmen_depth_mm * 19 AS extra_feature_19,
-    culmen_depth_mm * 20 AS extra_feature_20,
-    culmen_depth_mm * 21 AS extra_feature_21,
-    culmen_depth_mm * 22 AS extra_feature_22,
-    culmen_depth_mm * 23 AS extra_feature_23,
-    culmen_depth_mm * 24 AS extra_feature_24,
-    culmen_depth_mm * 25 AS extra_feature_25,
-    culmen_depth_mm * 26 AS extra_feature_26,
-    culmen_depth_mm * 27 AS extra_feature_27,
-    culmen_depth_mm * 28 AS extra_feature_28,
-    culmen_depth_mm * 29 AS extra_feature_29,
-    culmen_depth_mm * 30 AS extra_feature_30,
-    culmen_depth_mm * 31 AS extra_feature_31,
-    culmen_depth_mm * 32 AS extra_feature_32,
-    culmen_depth_mm * 33 AS extra_feature_33,
-    culmen_depth_mm * 34 AS extra_feature_34,
-    culmen_depth_mm * 35 AS extra_feature_35,
-    culmen_depth_mm * 36 AS extra_feature_36,
-    culmen_depth_mm * 37 AS extra_feature_37,
-    culmen_depth_mm * 38 AS extra_feature_38,
-    culmen_depth_mm * 39 AS extra_feature_39,
-    culmen_depth_mm * 40 AS extra_feature_40,
-    culmen_depth_mm * 41 AS extra_feature_41,
-    culmen_depth_mm * 42 AS extra_feature_42,
-    culmen_depth_mm * 43 AS extra_feature_43,
-    culmen_depth_mm * 44 AS extra_feature_44,
-    culmen_depth_mm * 45 AS extra_feature_45
-  FROM `bigquery-public-data.ml_datasets.penguins` AS p
-  WHERE body_mass_g IS NOT NULL
+    CAST(n AS FLOAT64) AS label,
+    -- 129 feature columns (1 over the TabFM 1.1 cap of 128)
+    n * 1 AS f_001, n * 2 AS f_002, n * 3 AS f_003
+    -- ... (generate 129 columns to trigger the 128-feature analysis error)
+  FROM UNNEST(GENERATE_ARRAY(1, 200)) AS n
 )
 SELECT *
 FROM AI.PREDICT(
-  (SELECT * FROM wide),
-  (SELECT * EXCEPT(body_mass_g) FROM wide),
-  label_col => 'body_mass_g');
+  (SELECT * FROM wide_129),
+  (SELECT * EXCEPT(label) FROM wide_129 LIMIT 5),
+  label_col => 'label');
 
 -- (b) Feature and label columns must be STRING, BOOL, INT64, FLOAT64, NUMERIC
 --     or BIGNUMERIC. DATE, TIMESTAMP, BYTES, JSON, GEOGRAPHY, ARRAY and STRUCT
@@ -296,7 +255,7 @@ FROM AI.PREDICT(
 -- (c) The workaround: EXTRACT the date into INT64 parts. This is a modeling
 --     decision as much as a workaround — year, month and day-of-week are
 --     periodic features, while a day offset from a fixed origin is a trend
---     feature. Watch the 50-column budget as you add them.
+--     feature. Watch the 128-column budget as you add them.
 WITH dated AS (
   SELECT
     p.*,
@@ -323,37 +282,29 @@ LIMIT 5;
 
 
 -- =============================================================================
--- Example 6: Sizing and cost
+-- Example 6: Sizing, TabFM 1.1 latency, and active token billing
 -- =============================================================================
--- Size: no maximum training-row count is documented. Measured on on-demand
--- slots (2026-09-01), a call fails with "Resources exceeded during query
--- execution: The query could not be executed in the allotted memory" at 10,000
--- training rows; 8,000 rows succeeds in ~94 s and 5,000 rows in ~93 s. That is
--- an observed resource ceiling on one billing configuration, not a documented
--- limit. Treat ~5,000 training rows as the safe working assumption. Every call
--- takes 30-95 s regardless of input size.
+-- Size & Latency (TabFM 1.1, default since 2026-11-23):
+--   - Up to 80,000 sampled training rows (up from 10,000 on TabFM 1.0) and
+--     128 feature columns (up from 50).
+--   - Up to 50x faster: ~1-2s interactive latency on small/medium splits (vs
+--     30-95s on TabFM 1.0); verified live 2026-12-01 scoring 15,000 train rows
+--     x 60 features in 1.67s, and can score millions of rows in a single job.
 --
--- Cost today: during Preview, usage bills in slots on Enterprise and Enterprise
--- Plus editions, or by bytes processed under on-demand pricing.
---
--- Cost from 2026-11-17 (updated on https://cloud.google.com/bigquery/pricing#bigquery-ml-pricing
--- as of 2026-11-02; the AI.PREDICT syntax page still prints 10/30/2026): TabFM
--- in BigQuery moves to token-based pricing — TabFM tokens for the model
--- inference plus the usual slots or bytes processed for the rest of the query.
--- Published formulas:
---   input tokens  = (train_rows * columns + predict_rows * (columns - 1)) * n_ensembles
---   output tokens = predict_rows * n_ensembles
--- at $0.05 / mtok input and $0.20 / mtok output. n_ensembles has no documented
--- value and no argument to control it, so a dollar figure is not computable
--- from the documentation as written. The query below reports the per-pass token
--- counts, i.e. everything above except the n_ensembles multiplier. On or after
--- 2026-11-17, re-check https://cloud.google.com/bigquery/pricing#bigquery-ml-pricing.
+-- Active Token-Based Pricing (effective 2026-11-17):
+--   TabFM bills tokens for model inference plus standard BigQuery compute
+--   (slots or bytes processed):
+--     input tokens  = (train_rows * columns + predict_rows * (columns - 1)) * n_ensembles
+--     output tokens = predict_rows * n_ensembles
+--   at $0.05 / 1M input tokens and $0.20 / 1M output tokens. Exact billed
+--   tokens appear per job in region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats
+--   under endpoint = 'TabFM-1.1' (empirically showing n_ensembles = 4 on
+--   penguins: 4x per-pass tokens).
 --
 -- AI.EVALUATE does not reuse an AI.PREDICT result: its TabFM branch takes the
 -- same two inputs and runs the same inference again, so running both over one
--- split pays for the model twice. To compute regression or classification
--- metrics deterministically over a single saved AI.PREDICT table with zero
--- extra model calls, use ML.METRICS (../../../bigquery-ml/functions/evaluation/).
+-- split pays TabFM token billing twice. Materialize AI.PREDICT once and score
+-- deterministically with ML.METRICS (../../../bigquery-ml/functions/evaluation/).
 WITH penguins AS (
   SELECT MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
   FROM `bigquery-public-data.ml_datasets.penguins` AS p

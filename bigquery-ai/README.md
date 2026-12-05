@@ -69,14 +69,15 @@ Workflows compose multiple AI functions together for end-to-end scenarios. See [
 
 | Workflow | Functions Used | Description |
 |----------|---------------|-------------|
+| [Enterprise Search, Reranking & FinOps](workflows/enterprise_search_rerank/) | CREATE AI INDEX, AI.EMBED (`embeddinggemma-2`/`300m`), AI.SEARCH (`rerank => TRUE`), VECTOR_SEARCH, AI.RANK, AI.CLASSIFY (`MINIMIZE_COST`), AI.AGG (`gemini-4-neon`) | Zero-ETL enterprise knowledge retrieval over `bbc_news.fulltext`: compares `CREATE AI INDEX` vs in-BigQuery embeddings, Stage 2 cross-encoder reranking (`AI.SEARCH(rerank => TRUE)` vs `VECTOR_SEARCH` → `AI.RANK`), GA multi-label `AI.CLASSIFY(MINIMIZE_COST)`, typed `AI.AGG(NOT NULL OPTIONS)`, and a live `INFORMATION_SCHEMA.JOBS.gen_ai_stats` FinOps audit |
 | [Data Enrichment](workflows/data_enrichment/) | AI.GENERATE (Google Search grounding + output_schema), AI.PREDICT | Fix misspellings and correct errors using grounded web lookups, then fill a missing structured attribute with TabFM |
 | [Content Analysis Pipeline](workflows/content_analysis/) | AI.GENERATE_TABLE, AI.CLASSIFY, AI.SCORE, AI.GENERATE, AI.AGG | Generate sample data, classify it, score it, and synthesize structured briefs with typed `AI.AGG` (`output_schema`) |
 | [Semantic Search System](workflows/semantic_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH | Build and query a semantic search index, three ways: manual, simplified, and hybrid |
-| [Catalog Search](workflows/catalog_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH | Hybrid retrieval over a real product catalog: what rank fusion does and does not buy you for exact-token lookups, with a corpus large enough to actually populate a vector index |
+| [Catalog Search](workflows/catalog_search/) | AI.EMBED, VECTOR_SEARCH, AI.SEARCH, AI.RANK | Hybrid retrieval + Stage 2 cross-encoder reranking (`AI.SEARCH(..., rerank => TRUE)` and `VECTOR_SEARCH` → `AI.RANK`) over a real 7,275-row product catalog with a populated vector index |
 | [RAG Pipeline](workflows/rag_pipeline/) | AI.GENERATE_TABLE, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | Generate a knowledge base, embed, search, answer questions |
-| [Document RAG](workflows/document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | Chunk real PDF documents in Cloud Storage with zero DDL (`AI.CHUNK_DOCUMENT`, plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`), embed chunks (`AI.EMBED`), retrieve with page provenance (`VECTOR_SEARCH`), and answer questions with grounded context (`AI.GENERATE`) |
-| [Time Series Intelligence](workflows/time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS | Forecast, detect anomalies, evaluate accuracy, explain changes by segment |
-| [Zero-Shot Tabular Prediction](workflows/tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM, scored and explained — no model training |
+| [Document RAG](workflows/document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.RANK, AI.GENERATE | Chunk real PDF documents in Cloud Storage with zero DDL (`AI.CHUNK_DOCUMENT`, plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`), embed chunks (`AI.EMBED`), retrieve + rerank (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3), and answer questions with grounded context (`AI.GENERATE`) |
+| [Time Series Intelligence](workflows/time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested via `ML.METRICS`), detect anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain changes by segment (`AI.KEY_DRIVERS`), and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
+| [Zero-Shot Tabular Prediction](workflows/tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, bit-identical, `80k` rows / `128` features), scored and explained — no model training |
 | [Metric Diagnostics](workflows/metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.CAUSAL_EFFECT, AI.GENERATE | Explain why a metric moved between two periods, project it forward, then narrate the drivers in plain language — and stop short of calling any of it causal. A placebo test with `AI.CAUSAL_EFFECT` at six dates where nothing happened returns a significant result at one of them, which is why the diagnostic steps stay descriptive |
 | [Document Intelligence](workflows/document_intelligence/) | AI.CLASSIFY, AI.GENERATE, AI.SCORE, AI.AGG | Classify mixed documents, extract key fields, score quality, and aggregate typed summaries with `AI.AGG` (`output_schema`) |
 | [Insurance Claims Adjustment](workflows/claims_adjustment/) | AI.IF, AI.SCORE, AI.CLASSIFY, AI.GENERATE, AI.AGG | Gate claimant photo quality (`AI.SCORE` + `AI.IF`), classify and sub-classify Auto and Roof claims (`AI.CLASSIFY`), route edge cases to human review, extract type-specific damage schemas (`AI.GENERATE`), and compile adjuster dispatch queues (`AI.AGG`) |
@@ -132,9 +133,9 @@ See the [Unstructured Data Infrastructure](reference/unstructured-data-infrastru
 
 | Function | Examples | Type | Status | Returns | Multimodal | What It Does |
 |----------|----------|------|--------|---------|------------|--------------|
-| `AI.IF` | [notebook](functions/ai_if/ai_if.ipynb) · [sql](functions/ai_if/ai_if.sql) | Scalar | GA (`optimization_mode` Preview) | BOOL | STRUCT prompt | Evaluate a natural language condition. Optimizes query plan to reduce Gemini calls. |
+| `AI.IF` | [notebook](functions/ai_if/ai_if.ipynb) · [sql](functions/ai_if/ai_if.sql) | Scalar | GA | BOOL | STRUCT prompt | Evaluate a natural language condition. Supports GA optimized distillation mode (`optimization_mode => 'MINIMIZE_COST'`). |
 | `AI.SCORE` | [notebook](functions/ai_score/ai_score.ipynb) · [sql](functions/ai_score/ai_score.sql) | Scalar | GA | FLOAT64 | Tuple | Rate inputs on a scale you describe. Auto-generates a scoring rubric. |
-| `AI.CLASSIFY` | [notebook](functions/ai_classify/ai_classify.ipynb) · [sql](functions/ai_classify/ai_classify.sql) | Scalar | GA (`optimization_mode` Preview) | STRING or ARRAY | Direct | Classify inputs into categories you provide. Supports multi-label. |
+| `AI.CLASSIFY` | [notebook](functions/ai_classify/ai_classify.ipynb) · [sql](functions/ai_classify/ai_classify.sql) | Scalar | GA | STRING or ARRAY | Direct | Classify inputs into categories you provide. Supports multi-label and GA optimized distillation mode (`MINIMIZE_COST`, single & multi-label). |
 | `AI.AGG` | [notebook](functions/ai_agg/ai_agg.ipynb) · [sql](functions/ai_agg/ai_agg.sql) | Aggregate | GA | STRING or STRUCT | Direct | Aggregate data with natural language instructions. Auto-batches beyond context window; supports structured output via output_schema. |
 | `AI.TRANSLATE` | [notebook](functions/ai_translate/ai_translate.ipynb) · [sql](functions/ai_translate/ai_translate.sql) | Scalar | GA | STRING or STRUCT | — | Translate text per row into a target language (literal or per-row column) via Cloud Translation `nmt` or `translation-llm`; `return_details => TRUE` returns `status = 'OK'` and `$.detected_language_code`. |
 
@@ -142,18 +143,19 @@ See the [Unstructured Data Infrastructure](reference/unstructured-data-infrastru
 
 | Function | Examples | Type | Status | Requires Model | Multimodal | What It Does |
 |----------|----------|------|--------|----------------|------------|--------------|
-| `AI.EMBED` | [notebook](functions/ai_embed/ai_embed.ipynb) · [sql](functions/ai_embed/ai_embed.sql) | Scalar | GA (`model` Preview) | No | Content param | Create text or image embeddings via Vertex AI endpoints (GA) or in-BigQuery `model => 'embeddinggemma-300m'` (Preview). |
+| `AI.EMBED` | [notebook](functions/ai_embed/ai_embed.ipynb) · [sql](functions/ai_embed/ai_embed.sql) | Scalar | GA (`embeddinggemma-2` Preview) | No | Content param | Create text or multimodal embeddings via Vertex AI endpoints (GA), built-in `embeddinggemma-300m` (GA, BQ slots only), or long-context `embeddinggemma-2` (Preview, 8,192 ctx). |
 | `AI.GENERATE_EMBEDDING` | [notebook](functions/ai_generate_embedding/ai_generate_embedding.ipynb) · [sql](functions/ai_generate_embedding/ai_generate_embedding.sql) | TVF | GA | Yes | Content param | Create embeddings from text, images, or video via a remote model. |
 | `ML.GENERATE_EMBEDDING` | [notebook](functions/ml_generate_embedding/ml_generate_embedding.ipynb) · [sql](functions/ml_generate_embedding/ml_generate_embedding.sql) | TVF | GA | Yes | Content param | Legacy predecessor to AI.GENERATE_EMBEDDING. Use AI.GENERATE_EMBEDDING for new work. |
-| `AI.SIMILARITY` | [notebook](functions/ai_similarity/ai_similarity.ipynb) · [sql](functions/ai_similarity/ai_similarity.sql) | Scalar | GA (`model` Preview) | No | Content param | Cosine similarity between two inputs via Vertex AI endpoints (GA) or `model => 'embeddinggemma-300m'` (Preview). |
+| `AI.SIMILARITY` | [notebook](functions/ai_similarity/ai_similarity.ipynb) · [sql](functions/ai_similarity/ai_similarity.sql) | Scalar | GA | No | Content param | Cosine similarity between two inputs via Vertex AI endpoints (GA) or built-in `model => 'embeddinggemma-300m'` (GA). |
 | `VECTOR_SEARCH` | [notebook](functions/vector_search/vector_search.ipynb) · [sql](functions/vector_search/vector_search.sql) | TVF | GA (single-search/hybrid syntax Preview) | No | — | Top-K nearest neighbor search on pre-computed embeddings. Supports vector indexes and hybrid (semantic + keyword) search. |
-| `AI.SEARCH` | [notebook](functions/ai_search/ai_search.ipynb) · [sql](functions/ai_search/ai_search.sql) | TVF | GA (`mode` Preview) | No | — | Semantic or hybrid search on tables with autonomous embedding generation. |
+| `AI.SEARCH` | [notebook](functions/ai_search/ai_search.ipynb) · [sql](functions/ai_search/ai_search.sql) | TVF | GA (`mode`, `CREATE AI INDEX` Preview) | No | — | Semantic, hybrid, and reranked (`rerank => TRUE`, GA) search on autonomous-embedding or AI-indexed (`CREATE AI INDEX`) tables. |
+| `AI.RANK` | [notebook](functions/ai_rank/ai_rank.ipynb) · [sql](functions/ai_rank/ai_rank.sql) | TVF | GA | No | — | Cross-encoder semantic reranker TVF (Discovery Engine EUC) that scores query + text jointly and returns `rank`, `score`, and passthrough columns. |
 
 **Hybrid search is a capability, not a function.** There is no `HYBRID_SEARCH` in BigQuery SQL. Combine semantic and keyword matching either through `VECTOR_SEARCH`'s `lexical_search_columns` argument (single-query syntax only) or through `AI.SEARCH`'s `mode => 'HYBRID'`. Neither requires a vector index. In hybrid mode the returned `distance` is a reciprocal-rank-fusion score rather than a distance.
 
 Reach for it when a query carries **both** descriptive words and an exact token — but know what it buys, because `top_k` gates it twice. First the pool: BigQuery hands the lexical leg only the top `10 * top_k` rows by semantic rank, and a row deeper than that gets no lexical rank at all, however perfectly it matches. Inside the pool the lexical leg ranks the *entire* candidate pool — BM25 matches take lexical ranks `1..m` and the remaining pooled rows fall back to their semantic order behind them — so no pooled row forfeits a term. Then the score: `distance = 1 - ( 1/(60 + rank_vector) + 1/(61 + rank_lexical) )`, where 60 is the canonical RRF constant and the lexical leg behaves as though its ranks start at 2 — the same arithmetic as writing its base as 61 — and a lexical match is worth promotion to lexical rank 1, or `1/62` ≈ `0.016` of score, which has to beat the row holding the last slot. Effective reach is the smaller of the two, `min(score gate, 10 * top_k)`: at `top_k` of 10 a matched row can come from semantic rank 23, at 30 from 110, at 50 from 468 — and from `top_k` of 51 up the pool is what binds, so 640 at 64, 1,000 at 100, 3,000 at 300. Hybrid re-ranks and widens recall in proportion to `top_k`, never unboundedly: to retrieve a row at semantic rank `R` by exact token, size `top_k` to *at least* `R/10` — that is a floor, not a recipe. Below a few hundred ranks deep the score gate is the one that binds, and it asks for more: a row at semantic rank 100 needs `top_k` = 29, not 10. Read the real number off the reach table. If an opaque identifier is *all* the user typed, use `WHERE sku = @sku` instead — a predicate cannot be outranked by a fusion score, and it has no pool. See [Hybrid Search](reference/embedding-generation-and-semantic-search.md#hybrid-search-capability) for the measured formula, the full reach table, and the vector-index DDL rules.
 
-**Embedding task types:** The `task_type` parameter tells task-typed text embedding models (`gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`) how the text will be used, which changes the resulting vector. Note that **`gemini-embedding-2` uses unified task-agnostic training and rejects `task_type` and `title`** (`400 Bad Request: task_type/title is not supported for gemini-embedding-2 model`) — omit both when calling `endpoint => 'gemini-embedding-2'`.
+**Embedding task types:** The `task_type` parameter tells task-typed text embedding models (`gemini-embedding-001`, `text-embedding-005`, `text-multilingual-embedding-002`) how the text will be used, which changes the resulting vector. Note that **`gemini-embedding-2` uses unified task-agnostic training and rejects `task_type` and `title`** (`400 Bad Request: task_type/title is not supported for gemini-embedding-2 model`) — omit both when calling `endpoint => 'gemini-embedding-2'` — and built-in **`embeddinggemma-2` (Preview)** likewise rejects `task_type` (omit it when calling `model => 'embeddinggemma-2'`).
 
 **Asymmetric** — embed documents and queries with different task types (`gemini-embedding-001` / `text-embedding-005` / `text-multilingual-embedding-002`):
 
@@ -207,7 +209,7 @@ Two built-in foundation models sit behind these functions: **TimesFM** for time 
 | `AI.PREDICT` | [notebook](functions/ai_predict/ai_predict.ipynb) · [sql](functions/ai_predict/ai_predict.sql) | TVF | Preview | TabFM | Zero-shot regression and classification on structured data. Pass a training table and a prediction table in one call — no training step. |
 | `AI.EVALUATE` | [notebook](functions/ai_evaluate/ai_evaluate.ipynb) · [sql](functions/ai_evaluate/ai_evaluate.sql) | TVF | GA (TabFM branch Preview) | Both | Evaluate a TimesFM forecast (MAE, MSE, RMSE, MAPE, sMAPE, MASE) **or** a TabFM prediction (regression or classification metrics). |
 
-> **Two model versions, one default — pin it.** All three TimesFM functions — `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` — default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). The default has moved before with no release note announcing it, so unpinned queries silently change — pin `model` explicitly. TimesFM 3.0 moves to token-based pricing on 2026-12-01.
+> **Two model versions, one default — pin it.** All three TimesFM functions — `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` — default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). The default has moved before with no release note announcing it, so unpinned queries silently change — pin `model` explicitly. TimesFM 3.0 moves to token-based pricing (`$0.05/1M` input tokens, `$0.20/1M` output tokens) as early as `2026-12-01` (target enforcement date; `gen_ai_stats` already logs the endpoint placeholder). Omitting `context_window` auto-selects the smallest covering grid bucket `>=` history length on both 2.5 and 3.0 (capped at `15,360` / `2,048`), so pass an explicit `context_window` when capping a longer history (`historical_points > context_window`).
 >
 > **Pinning is not the same as reproducibility.** `AI.EVALUATE` and `AI.DETECT_ANOMALIES` still return a different answer on a minority of runs with `model` *and* `context_window` pinned and the query cache off — 2 of 16 runs in the measured case, a ~32% swing in the reported error metric. `AI.FORECAST` is steadier but not immune (1 of 10 pinned TimesFM 2.5 runs differed in the third significant figure). Materialize these results once and read the stored table rather than re-running the function. Details in [Predictive AI](reference/predictive-ai.md).
 
@@ -243,11 +245,11 @@ flowchart TD
         M1 ~~~ M2 ~~~ M3
     end
 
-    subgraph EMB["3. Embeddings &amp; Semantic / Hybrid Search"]
+    subgraph EMB["3. Embeddings, Semantic / Hybrid Search & Reranking"]
         direction LR
-        E1["<b>Embedding Generation</b><br/>AI.EMBED (Scalar · No Model · Text &amp; Media)<br/>AI.GENERATE_EMBEDDING (TVF)"]
-        E2["<b>Vector &amp; Autonomous Search</b><br/>AI.SIMILARITY · VECTOR_SEARCH (+ Index)<br/>AI.SEARCH (Autonomous embedding column)"]
-        E3["<b>Hybrid Search Pattern</b><br/>VECTOR_SEARCH / AI.SEARCH (Semantic)<br/>+ SEARCH (BM25) + Reciprocal Rank Fusion"]
+        E1["<b>Embedding Generation</b><br/>AI.EMBED (gemini-embedding-2 · embeddinggemma)<br/>AI.GENERATE_EMBEDDING (TVF)"]
+        E2["<b>Vector, AI Index &amp; Autonomous Search</b><br/>AI.SIMILARITY · VECTOR_SEARCH (+ Index)<br/>AI.SEARCH (Autonomous or CREATE AI INDEX)"]
+        E3["<b>Hybrid &amp; Stage 2 Cross-Encoder Reranking</b><br/>Hybrid RRF + AI.RANK (GA)<br/>AI.SEARCH(..., rerank =&gt; TRUE)"]
         E1 ~~~ E2 ~~~ E3
     end
 
@@ -320,6 +322,7 @@ bigquery-ai/
 │   ├── ai_generate_embedding/
 │   ├── vector_search/
 │   ├── ai_search/
+│   ├── ai_rank/
 │   ├── ai_forecast/
 │   ├── ai_detect_anomalies/
 │   ├── ai_predict/
@@ -333,7 +336,8 @@ bigquery-ai/
 │   ├── ml_annotate_image/
 │   ├── ml_transcribe/
 │   └── ... (+ legacy/variant functions)
-└── workflows/               ◄ End-to-end composed workflows (15 workflows)
+└── workflows/               ◄ End-to-end composed workflows (16 workflows)
+    ├── enterprise_search_rerank/
     ├── data_enrichment/
     ├── document_rag/
     ├── content_analysis/

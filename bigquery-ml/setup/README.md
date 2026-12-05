@@ -194,7 +194,7 @@ In SQL the connection is referenced as `PROJECT_ID.LOCATION.CONNECTION_ID`. **Ve
 ## Permissions (IAM)
 
 - **Standard training + ML.* calls (your credentials):** `roles/bigquery.user` (run jobs) + `roles/bigquery.dataEditor` on the dataset (create models/tables) + read access to the source data (public datasets are world-readable).
-- **Remote models:** the *connection's* service account needs `roles/aiplatform.user`.
+- **Remote models:** the *connection's* service account needs `roles/aiplatform.user`. For enterprise least-privilege connection IAM isolation (granting `roles/bigquery.connectionUser` at the connection resource level while withholding `roles/aiplatform.user` from human analysts), Custom Organization Policies on `bigquery.googleapis.com/Model`, Lakehouse Iceberg RLS/CLS (GA), `disable_on_demand_billing` / reservation guardrails, and `gen_ai_stats` FinOps telemetry, see [`bigquery-ai/setup/README.md`](../../bigquery-ai/setup/README.md#permissions-iam) and the [Enterprise Governance, Least-Privilege IAM & FinOps Guide](https://github.com/statmike/bigquery-data-science/blob/main/skills/bigquery-mlops/reference/governance-iam-and-finops.md).
 - **Imported models / `EXPORT MODEL`:** no connection — GCS access (`roles/storage.objectViewer` to import, `roles/storage.objectAdmin` to export) on **your own credentials** is sufficient.
 
 ---

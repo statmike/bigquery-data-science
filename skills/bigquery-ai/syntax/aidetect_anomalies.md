@@ -7,14 +7,16 @@
 - [documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-detect-anomalies)
 - **Type:** Table-valued function -- GA
 
-**Syntax:**
+**Syntax (two-table or single-table split):**
 ```sql
 SELECT *
 FROM AI.DETECT_ANOMALIES(
   { TABLE HISTORY_TABLE | (HISTORY_QUERY_STATEMENT) },
-  { TABLE TARGET_TABLE | (TARGET_QUERY_STATEMENT) },
+  [ { TABLE TARGET_TABLE | (TARGET_QUERY_STATEMENT) }, ]
   data_col => 'DATA_COL',
   timestamp_col => 'TIMESTAMP_COL'
+  [, target_last_n_points => TARGET_LAST_N_POINTS]
+  [, target_start_timestamp => TARGET_START_TIMESTAMP]
   [, model => 'MODEL']
   [, id_cols => ID_COLS]
   [, anomaly_prob_threshold => ANOMALY_PROB_THRESHOLD]
@@ -26,10 +28,12 @@ FROM AI.DETECT_ANOMALIES(
 
 | Parameter | Type | Required | Default | Range | Description |
 |-----------|------|----------|---------|-------|-------------|
-| `HISTORY_TABLE` / `HISTORY_QUERY_STATEMENT` | Table/Query | Required | -- | -- | Historical data used to generate a forecast baseline |
-| `TARGET_TABLE` / `TARGET_QUERY_STATEMENT` | Table/Query | Required | -- | -- | Data in which to detect anomalies. Schema must match historical data. |
+| `HISTORY_TABLE` / `HISTORY_QUERY_STATEMENT` | Table/Query | Required | -- | -- | Historical data used to generate a forecast baseline (or the combined table when omitting `TARGET_TABLE` and passing `target_last_n_points` or `target_start_timestamp`). |
+| `TARGET_TABLE` / `TARGET_QUERY_STATEMENT` | Table/Query | Optional | -- | -- | Data in which to detect anomalies. Schema must match historical data. Omit for single-table mode (mutually exclusive with `target_last_n_points` / `target_start_timestamp`). |
 | `data_col` | STRING | Required | -- | -- | Data column name. Must be INT64, NUMERIC, BIGNUMERIC, or FLOAT64. |
 | `timestamp_col` | STRING | Required | -- | -- | Timestamp column name. Must be TIMESTAMP, DATE, or DATETIME. |
+| `target_last_n_points` | INT64 | Single-table only | -- | `[1, 10000]` (2.5); `[1, 2048]` (3.0) | Evaluates the most recent `N` points per series as target and uses all prior points as history. Mutually exclusive with `TARGET_TABLE` and `target_start_timestamp`. |
+| `target_start_timestamp` | TIMESTAMP / expression | Single-table only | -- | -- | Cutoff timestamp (supports rolling expressions like `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)`): points `< cutoff` are history, points `>= cutoff` are target. Mutually exclusive with `TARGET_TABLE` and `target_last_n_points`. |
 | `model` | STRING | Optional | `'TimesFM 2.5'` | -- | `'TimesFM 2.5'` or `'TimesFM 3.0'` (Preview). |
 | `id_cols` | ARRAY\<STRING\> | Optional | -- | -- | ID columns identifying unique time series |
 | `anomaly_prob_threshold` | FLOAT64 | Optional | 0.95 | [0, 1) | Threshold for anomaly detection. A target value is anomalous if its anomaly probability exceeds this threshold. |
@@ -50,7 +54,7 @@ FROM AI.DETECT_ANOMALIES(
 
 **Supported models:** TimesFM 2.5 (default), TimesFM 3.0 (Preview).
 
-**Best practices:** Historical and target data schemas must match. Use `id_cols` to break anomalies down by dimensions.
+**Best practices:** Prefer the single-table split (`target_last_n_points => N` or `target_start_timestamp => TIMESTAMP_SUB(...)`) for rolling production monitors to avoid duplicating input scans. Pin `model` explicitly (`'TimesFM 2.5'` or `'TimesFM 3.0'`). **Guardrail — `STDDEV_POP` flatline quarantine (verified live `2026-12-01`):** A completely flat historical series (e.g., constant `100.0`) does **not** error (`ai_detect_anomalies_status IS NULL`) — on `TimesFM 2.5` its prediction interval silently collapses to `[100.0, 100.0]` (`is_anomaly = FALSE, prob = 0.0`; on `3.0`, `[99.999988, 100.000012]`), so a permanently stuck sensor disappears silently while a newly frozen series trips `prob = 1.0`. Quarantine both permanently flat (`STDDEV_POP(val) = 0`) and recently frozen rolling windows (`STDDEV_POP(val) OVER (PARTITION BY id ORDER BY ts ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) = 0`) in SQL *before* calling `AI.DETECT_ANOMALIES`.
 
 **Limitations:** **Not reproducible run to run, and pinning `model` does not fix it** -- a minority of runs return a different anomaly set and different baselines even with `model` and `context_window` pinned and the query cache off, the same behavior measured in detail on `AI.EVALUATE`. Materialize the result once rather than re-running the function; see the reproducibility note at the top of this section. Only the most recent 1,024 time points are evaluated (contact bqml-feedback@google.com for more). Minimum 3 data points required.
 

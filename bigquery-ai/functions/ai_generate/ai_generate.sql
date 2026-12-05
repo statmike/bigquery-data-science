@@ -4,7 +4,7 @@
 -- or structured output. No model creation required.
 --
 -- Default model: gemini-3.5-flash-lite (pin gemini-3.8-flash, gemini-4-argon,
---                gemini-4-carbon, or gemini-4-hydrogen)
+--                gemini-4-carbon, gemini-4-hydrogen, or gemini-4-neon)
 -- Returns: STRUCT<result STRING, full_response JSON, status STRING>
 --          (or custom schema fields when output_schema is specified)
 -- Multimodal: Supports documents, images, and video via ObjectRef (see examples 13-15)
@@ -67,6 +67,8 @@ FROM (
 --   - 'gemini-4-hydrogen'   — Gemini 4 speed & efficiency model for coding,
 --                             agentic workflows, multimodal analysis, and tool use
 --                             (GA 2026-11-12; $1.50 / $7.50 per 1M tokens)
+--   - 'gemini-4-neon'       — Latest GA Gemini 4 reasoning & synthesis endpoint
+--                             (GA 2026-11-19)
 SELECT
   endpoint,
   JSON_VALUE(resp.full_response, '$.model_version') AS model_version,
@@ -87,6 +89,10 @@ FROM UNNEST([
   STRUCT(
     'gemini-4-hydrogen',
     AI.GENERATE('Write a haiku about data warehouses.', endpoint => 'gemini-4-hydrogen')
+  ),
+  STRUCT(
+    'gemini-4-neon',
+    AI.GENERATE('Write a haiku about data warehouses.', endpoint => 'gemini-4-neon')
   )
 ]);
 
@@ -205,8 +211,31 @@ FROM UNNEST([
       endpoint => 'gemini-4-hydrogen',
       model_params => JSON '{"generation_config": {"thinking_config": {"thinking_level": "HIGH"}}}'
     )
+  ),
+  STRUCT(
+    'gemini-4-neon',
+    'LOW',
+    AI.GENERATE(
+      'What is the sum of all prime numbers less than 50?',
+      endpoint => 'gemini-4-neon',
+      model_params => JSON '{"generation_config": {"thinking_config": {"thinking_level": "LOW"}}}'
+    )
   )
 ]);
+
+-- Audit actual billed input, candidate, and internal reasoning (thoughts) tokens
+-- from INFORMATION_SCHEMA.JOBS.gen_ai_stats (always filter statement_type != 'SCRIPT'):
+-- SELECT
+--   job_id,
+--   es.endpoint,
+--   es.thoughts_token_count,
+--   (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) d) AS input_tokens,
+--   (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) d) AS output_tokens
+-- FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+--   UNNEST(gen_ai_stats.endpoint_stats) AS es
+-- WHERE statement_type != 'SCRIPT'
+--   AND creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)
+-- ORDER BY creation_time DESC;
 
 
 -- =============================================================================

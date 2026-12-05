@@ -110,6 +110,26 @@ FROM AI.FORECAST(
 
 
 -- =============================================================================
+-- Example 5b: Cap history with context_window (TimesFM 3.0 truncation check)
+-- =============================================================================
+-- On both TimesFM 2.5 and TimesFM 3.0, omitting context_window auto-selects the
+-- smallest supported grid bucket >= historical length (capped at 15,360 / 2,048).
+-- Passing context_window => 64 on a 100-day slice truncates history (shifting the
+-- forecast), whereas context_window => 128 or 2048 matches omitted on 100 points.
+SELECT forecast_timestamp, forecast_value
+FROM AI.FORECAST(
+  (SELECT date, daily_sales FROM `PROJECT_ID.DATASET.ai_forecast_sales`
+   WHERE date > '2024-09-22'),
+  data_col => 'daily_sales',
+  timestamp_col => 'date',
+  model => 'TimesFM 3.0',
+  horizon => 5,
+  context_window => 64
+)
+ORDER BY forecast_timestamp;
+
+
+-- =============================================================================
 -- Example 6: TimesFM 3.0 (Preview) -- multivariate forecasting with target_cols
 -- =============================================================================
 -- Two related daily series plus two covariates. History: 2024. Future: 14 days
@@ -180,3 +200,59 @@ FROM AI.FORECAST(
   future_covariate_cols => ['promo_flag', 'is_weekend']
 )
 ORDER BY date;
+
+
+-- =============================================================================
+-- Example 8: Multivariate holdout backtesting via ML.METRICS (TimesFM 3.0)
+-- =============================================================================
+-- AI.EVALUATE has no multivariate/covariate arguments. To backtest a covariate-
+-- aware TimesFM 3.0 forecast, hold out the last H days by masking the target to
+-- NULL while keeping future_covariate_cols populated, then score deterministically
+-- against the true actuals with ML.METRICS(task_type => 'regression').
+--
+-- TimesFM 3.0 token billing & context_window sizing tip:
+--   TimesFM 3.0 moves to token-based pricing ($0.05/1M input, $0.20/1M output)
+--   as early as 2026-12-01 (target enforcement date; gen_ai_stats logs the
+--   endpoint placeholder today). When context_window is omitted, BigQuery
+--   auto-selects the smallest covering n * 32 bucket >= history length (capped
+--   at 2,048). Pin an explicit context_window ONLY when capping a longer
+--   history (here 352 historical days capped to 192 cuts input tokens ~45%;
+--   on multi-year tables >= 2,048 points, capping to 192 cuts spend up to ~10x).
+--   On short series (N <= target window), omitting context_window already fits
+--   the smallest covering bucket and an explicit window will not lower cost.
+WITH masked_input AS (
+  SELECT
+    date,
+    IF(date > '2024-12-17', NULL, daily_sales) AS daily_sales,
+    IF(date > '2024-12-17', NULL, web_visits) AS web_visits,
+    promo_flag,
+    is_weekend
+  FROM `PROJECT_ID.DATASET.ai_forecast_sales_mv`
+  WHERE date <= '2024-12-31'
+),
+backtest_preds AS (
+  SELECT
+    DATE(f.date) AS date,
+    CAST(a.daily_sales AS FLOAT64) AS actual_sales,
+    f.daily_sales.value AS predicted_sales
+  FROM AI.FORECAST(
+    (SELECT * FROM masked_input),
+    target_cols => ['daily_sales'],
+    timestamp_col => 'date',
+    model => 'TimesFM 3.0',
+    horizon => 14,
+    context_window => 192,
+    past_covariate_cols => ['web_visits'],
+    future_covariate_cols => ['promo_flag', 'is_weekend']
+  ) AS f
+  JOIN `PROJECT_ID.DATASET.ai_forecast_sales_mv` AS a
+    ON DATE(f.date) = a.date
+  WHERE a.daily_sales IS NOT NULL
+)
+SELECT *
+FROM ML.METRICS(
+  (SELECT actual_sales, predicted_sales FROM backtest_preds),
+  task_type => 'regression',
+  actual_col => 'actual_sales',
+  predicted_col => 'predicted_sales'
+);

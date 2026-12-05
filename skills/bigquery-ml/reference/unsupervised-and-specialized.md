@@ -16,7 +16,7 @@ Contents: [Options](#options) · [Model-free time-series functions (no `CREATE M
 
 ## Model-free time-series functions (no `CREATE MODEL`)
 
-These three are table-valued functions, not model types — they take a relation (a table reference or a parenthesized subquery) as their first argument and return results directly. No model object, no connection, no training. Preview as of 2026-08-20.
+These three are table-valued functions, not model types — they take a relation (a table reference or a parenthesized subquery) as their first argument and return results directly. No model object, no connection, no training. **GA** as of `2026-11-24`.
 
 | Function | What it returns | Use this when | Key gotcha to know upfront |
 |---|---|---|---|

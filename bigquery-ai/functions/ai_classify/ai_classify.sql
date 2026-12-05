@@ -124,3 +124,40 @@ SELECT
   ) AS document_type
 FROM
   `PROJECT_ID.DATASET.ai_classify_docs` AS docs;
+
+
+-- =============================================================================
+-- Example 7: GA Optimized mode with multi-label output (output_mode => 'multi')
+-- =============================================================================
+-- Promoted to GA (2026-11-17), now supporting multi-label classification in
+-- addition to single-label. Requires ~3,000+ rows and embeddings (or an
+-- autonomous-embedding table). BigQuery trains a local distilled model,
+-- verifies per-category F1 against the LLM quality gate, and logs savings in
+-- INFORMATION_SCHEMA.JOBS.gen_ai_stats.function_stats[].cost_optimization_stats.
+WITH docs AS (
+  SELECT title, AI.EMBED(title, model => 'embeddinggemma-300m').result AS emb
+  FROM (
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions` WHERE tags LIKE '%sql%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1200)
+    UNION ALL
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions` WHERE tags LIKE '%android%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1200)
+    UNION ALL
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions` WHERE tags LIKE '%css%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1200)
+  )
+)
+SELECT
+  COUNT(*) AS total_rows,
+  COUNTIF('sql' IN UNNEST(cats)) AS sql_cnt,
+  COUNTIF('android' IN UNNEST(cats)) AS android_cnt,
+  COUNTIF('css' IN UNNEST(cats)) AS css_cnt
+FROM (
+  SELECT AI.CLASSIFY(
+    title,
+    [('sql', 'SQL databases, queries, SELECT, JOIN, PostgreSQL, MySQL, BigQuery'),
+     ('android', 'Android mobile app development, Kotlin, Android Studio, Jetpack, APK'),
+     ('css', 'CSS styling, HTML layout, flexbox, grid, Bootstrap, Tailwind, TailwindCSS')],
+    output_mode => 'multi',
+    embeddings => emb,
+    optimization_mode => 'MINIMIZE_COST'
+  ) AS cats
+  FROM docs
+);

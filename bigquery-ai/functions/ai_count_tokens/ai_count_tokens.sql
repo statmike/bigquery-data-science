@@ -57,6 +57,7 @@ SELECT
   AI.COUNT_TOKENS(review, endpoint => 'gemini-4-argon').result AS tokens_4_argon,
   AI.COUNT_TOKENS(review, endpoint => 'gemini-4-carbon').result AS tokens_4_carbon,
   AI.COUNT_TOKENS(review, endpoint => 'gemini-4-hydrogen').result AS tokens_4_hydrogen,
+  AI.COUNT_TOKENS(review, endpoint => 'gemini-4-neon').result AS tokens_4_neon,
   AI.COUNT_TOKENS(review, endpoint => 'gemini-3.5-flash-lite').result AS tokens_3_5_flash_lite
 FROM `bigquery-public-data.imdb.reviews`
 LIMIT 5;

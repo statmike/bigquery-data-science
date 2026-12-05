@@ -6,8 +6,8 @@ A complete document-based Retrieval-Augmented Generation (RAG) pipeline built en
 
 1. **Parse & Chunk** real PDFs into layout-aware sections with `AI.CHUNK_DOCUMENT` (plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`)
 2. **Embed** document chunks with `AI.EMBED` (`gemini-embedding-2`)
-3. **Search** for relevant chunks with `VECTOR_SEARCH`
-4. **Answer** questions with `AI.GENERATE` (`gemini-3.8-flash`), grounded in retrieved chunks with page and chunk citations
+3. **Retrieve & Rerank** relevant chunks with `VECTOR_SEARCH` (Stage 1) → **`AI.RANK`** (Stage 2 GA cross-encoder reranking)
+4. **Answer** questions with `AI.GENERATE` (`gemini-3.8-flash`), grounded in top reranked chunks with page and chunk citations
 
 **What this demonstrates:**
 - Building an end-to-end PDF RAG pipeline in BigQuery SQL with zero manual Document AI processor setup
@@ -15,8 +15,9 @@ A complete document-based Retrieval-Augmented Generation (RAG) pipeline built en
 - Enforcing `AI.CHUNK_DOCUMENT`'s three-way `status` contract (`WHERE status = ''`) before embedding
 - Comparing all four `AI.CHUNK_DOCUMENT` input modes: Object Table (`TABLE`), inline `OBJ.MAKE_REF` subquery, GCS URI wildcard, and pre-parsed `AI.PARSE_DOCUMENT(..., options => JSON '{"schema": "raw-docai"}')` (`parsed_document` — *"Parse Once, Chunk Many Times"*)
 - Unified task-agnostic 3,072-dimensional embeddings (`gemini-embedding-2`, no `task_type` needed) and page-cited grounded generation vs ungrounded direct generation
+- Stage 2 cross-encoder reranking (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3 → `AI.GENERATE`) to score candidate chunks jointly with the question before answer generation
 
-**Functions used:** `functions/ai_chunk_document` (`AI.CHUNK_DOCUMENT`) | `functions/ai_parse_document` (`AI.PARSE_DOCUMENT`) | `functions/ai_embed` (`AI.EMBED`) | `functions/vector_search` (`VECTOR_SEARCH`) | `functions/ai_generate` (`AI.GENERATE`)
+**Functions used:** `functions/ai_chunk_document` (`AI.CHUNK_DOCUMENT`) | `functions/ai_parse_document` (`AI.PARSE_DOCUMENT`) | `functions/ai_embed` (`AI.EMBED`) | `functions/vector_search` (`VECTOR_SEARCH`) | `functions/ai_rank` (`AI.RANK`) | `functions/ai_generate` (`AI.GENERATE`)
 
 **Prerequisites:** `setup` (Setup guide) | `reference/document-processing.md` (Document processing reference) | `RESOURCES.md` (Function reference)
 
@@ -645,6 +646,108 @@ df = client.query(query).to_dataframe()
 for _, row in df.iterrows():
     print(f'Q{row["question_id"]}: {row["user_question"]}')
     print(f'A:  {row["answer"]}\n')
+```
+
+### Stage 2 cross-encoder reranking: `VECTOR_SEARCH` (top-10) → `AI.RANK` (top-3) → `AI.GENERATE`
+
+Pure vector search scores the query and each PDF chunk *independently*. Adding **`AI.RANK`** (GA `2026-11-17`; requires `discoveryengine.googleapis.com` + `roles/discoveryengine.viewer`, EUC) as a second stage retrieves a wider candidate pool (`top_k => 10`), evaluates each candidate's full chunk text jointly with the question, and passes only the highest-precision top-3 chunks into `AI.GENERATE`. Notice how we alias `ROW_NUMBER()` as `vector_rank` (never `rank` or `score`, which are reserved by `AI.RANK`).
+
+```python
+rerank_question = 'What approval level is required for vendor invoices above $10,000 and what are the Nexus invoice totals?'
+
+reranked_chunks_sql = f'''
+SELECT
+  rank AS rerank_position,
+  vector_rank,
+  ROUND(score, 4) AS rerank_score,
+  REGEXP_EXTRACT(uri, r'[^/]+$') AS source_file,
+  chunk_id,
+  start_page,
+  end_page,
+  LEFT(content, 140) AS chunk_preview
+FROM AI.RANK(
+  (
+    SELECT
+      ROW_NUMBER() OVER (ORDER BY distance ASC) AS vector_rank,
+      base.uri AS uri,
+      base.chunk_id AS chunk_id,
+      base.start_page AS start_page,
+      base.end_page AS end_page,
+      base.content AS content
+    FROM VECTOR_SEARCH(
+      TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_docrag_embedded`,
+      'embedding',
+      query_value => (AI.EMBED(
+        content => '{rerank_question}',
+        endpoint => 'gemini-embedding-2'
+      )).result,
+      top_k => 10,
+      distance_type => 'COSINE'
+    )
+  ),
+  'content',
+  '{rerank_question}',
+  top_n => 3
+)
+ORDER BY rerank_position
+'''
+print('=== Stage 1 (VECTOR_SEARCH top-10) -> Stage 2 (AI.RANK top-3) ===')
+display(client.query(reranked_chunks_sql).to_dataframe())
+
+reranked_rag_sql = f'''
+WITH reranked AS (
+  SELECT
+    rank AS rerank_position,
+    uri,
+    chunk_id,
+    start_page,
+    end_page,
+    content
+  FROM AI.RANK(
+    (
+      SELECT
+        base.uri AS uri,
+        base.chunk_id AS chunk_id,
+        base.start_page AS start_page,
+        base.end_page AS end_page,
+        base.content AS content
+      FROM VECTOR_SEARCH(
+        TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_docrag_embedded`,
+        'embedding',
+        query_value => (AI.EMBED(
+          content => '{rerank_question}',
+          endpoint => 'gemini-embedding-2'
+        )).result,
+        top_k => 10,
+        distance_type => 'COSINE'
+      )
+    ),
+    'content',
+    '{rerank_question}',
+    top_n => 3
+  )
+),
+context AS (
+  SELECT STRING_AGG(
+    CONCAT('[', REGEXP_EXTRACT(uri, r'[^/]+$'), ' p.', CAST(start_page AS STRING), '-', CAST(end_page AS STRING), ' #', chunk_id, '] ', content),
+    '\\n\\n'
+    ORDER BY rerank_position
+  ) AS evidence
+  FROM reranked
+)
+SELECT
+  (AI.GENERATE(
+    CONCAT(
+      'Answer concisely using ONLY the evidence below and cite the source file and page numbers.\\n\\n',
+      'Evidence:\\n', evidence, '\\n\\nQuestion: {rerank_question}'
+    ),
+    endpoint => 'gemini-3.8-flash'
+  )).result AS reranked_rag_answer
+FROM context
+'''
+ans_df = client.query(reranked_rag_sql).to_dataframe()
+print('=== Grounded answer from top-3 AI.RANK chunks ===')
+print(ans_df.iloc[0]['reranked_rag_answer'])
 ```
 
 ---

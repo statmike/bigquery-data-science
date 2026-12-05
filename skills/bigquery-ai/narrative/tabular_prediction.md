@@ -16,7 +16,7 @@ Predict on a tabular dataset with **no model training**. BigQuery's Tabular Foun
 - Regression and classification from one function, distinguished only by the label column's type
 - `predicted_<label>_probs` — the per-class probabilities that come back with a classification
 - Framing "where is my model weak?" as a contribution-analysis question without making it circular
-- Run-to-run drift: TabFM is not deterministic, and Step 4 measures how far two runs of identical SQL land apart
+- Repeatability and materialization: TabFM 1.1 produces bit-identical results across repeated runs, and Step 4 checks for drift while showing why materializing once still avoids double token billing and future silent model upgrades
 - An honest head-to-head against trained BigQuery ML models on the identical rows
 
 **Functions used:** `functions/ai_predict` (`AI.PREDICT`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`) | `functions/ai_generate` (`AI.GENERATE`)
@@ -105,7 +105,7 @@ print(f'Connection {CONNECTION_ID} ready (SA: {sa})')
 
 TabFM is *in-context*: the training data is an argument to the query, not a stored artifact. There is no model object to create, so the only preparation this workflow needs is a clean train/test split.
 
-`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). That is the *only* thing pinned down here. TabFM itself is not deterministic: identical SQL over the identical split returns slightly different predictions each time it runs, and Step 4 prints how far apart two runs land. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
+`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). TabFM 1.1 is bit-identical across repeated uncached runs on the same split, and Step 4 checks for any drift while showing why materializing once still avoids paying TabFM token billing twice and insulates downstream queries from future silent model upgrades. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
 
 `AI.PREDICT` accepts `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, and `BIGNUMERIC` columns only — no `DATE`, `TIMESTAMP`, `JSON`, `GEOGRAPHY`, `ARRAY`, or `STRUCT`. All seven penguin columns qualify as-is, so nothing needs casting or extracting here.
 
@@ -149,7 +149,7 @@ The label column is allowed to be present in the prediction relation too. TabFM 
 
 Because `body_mass_g` is `FLOAT64`, this is a regression. The output is every column of the prediction relation plus one new column, `predicted_body_mass_g`. Task selection is type-driven and implicit: there is no `task_type` argument, so a categorical label stored as `INT64` would silently be regressed. Cast that kind of label to `STRING` first.
 
-> **Size ceiling.** The training relation is carried in-context, so it is memory-bound rather than disk-bound. Around 10,000 training rows the call fails with `Resources exceeded during query execution: The query could not be executed in the allotted memory.` Keep the training relation at **5,000 rows or fewer**; sample or aggregate anything larger before handing it to TabFM. This split uses 239 rows, well inside the ceiling. The two documented limits are 50 feature columns and 10 classes; a call takes 30–95 seconds regardless of how small the data is.
+> **TabFM 1.1 scale, speed & active billing (`2026-11-23`).** TabFM 1.1 expands the in-context limits to **`80,000` sampled training rows** (up from the old `10,000`-row OOM ceiling), **`128` feature columns** (up from `50`), and `10` classes, while cutting interactive latency up to **50×** (`~1–2 seconds` per call vs `30–95 seconds` on TabFM 1.0). Token-based billing (`$0.05` / 1M input, `$0.20` / 1M output) has been active since `2026-11-17` and is logged per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'`.
 
 ```python
 query = f"""
@@ -163,7 +163,7 @@ FROM AI.PREDICT(
 """
 client.query(query).result()
 
-# Materialized on purpose: each TabFM call costs 30-95 seconds and Steps 5 and 6 reuse these rows
+# Materialized on purpose: avoids paying TabFM token billing twice and keeps Steps 5 and 6 pinned to one snapshot
 client.query(f"""
   SELECT species, island, sex, body_mass_g, predicted_body_mass_g,
          ROUND(body_mass_g - predicted_body_mass_g, 1) AS residual
@@ -221,7 +221,7 @@ client.query(f"""
 
 Two things worth noticing. The regression names are **identical to `ML.EVALUATE`'s**, so the head-to-head at the end of this notebook lines up column for column — the metric *names* match, even though the evaluation samples do not. And the classification branch is thin: **no** `log_loss`, **no** `roc_auc`, **no** confusion matrix, and — unlike the forecasting branch — **no** `ai_evaluate_status` column at all. Four numbers, and threshold tuning is not something you can do with them.
 
-`AI.EVALUATE` re-runs TabFM rather than reading the tables from Steps 2 and 3, so this cell costs two more model calls — and it scores its own fresh predictions, not the rows Steps 2 and 3 materialized. TabFM is not deterministic, so the two runs disagree. Rather than assert by how much, the cell recomputes MAE and accuracy directly from the Step 2 and Step 3 tables and prints them beside `AI.EVALUATE`'s: the `difference` column is the model's run-to-run drift on identical inputs. Materialize predictions you intend to reuse rather than expecting to reproduce them — and when you want all six regression metrics or all four classification metrics over those materialized `AI.PREDICT` tables with zero extra TabFM calls and bit-identical repeatability, pass `TABLE` directly to `bigquery-ml/functions/evaluation` (`ML.METRICS`).
+`AI.EVALUATE` re-runs TabFM rather than reading the tables from Steps 2 and 3, so this cell pays TabFM token billing twice more. Whereas TabFM 1.0 showed ~1% run-to-run drift between `AI.PREDICT` and `AI.EVALUATE`, **TabFM 1.1** is dramatically more consistent (the `difference` column below checks whether any drift remains on this run). Even with TabFM 1.1's repeatability, materialize predictions once and score them with `bigquery-ml/functions/evaluation` (`ML.METRICS`) to get all six regression metrics or all four classification metrics at **zero additional TabFM token cost** and complete insulation from future silent model version upgrades.
 
 ```python
 reg_metrics = client.query(f"""
@@ -245,8 +245,8 @@ display(reg_metrics)
 print('Classification (sex):')
 display(clf_metrics)
 
-# AI.EVALUATE ran TabFM again, so it scored a different set of predictions than Steps 2 and 3
-# materialized. Recompute the same two headline metrics from those tables and print the drift.
+# AI.EVALUATE ran TabFM again rather than reading the tables materialized in Steps 2 and 3.
+# Recompute the same two headline metrics from those tables and check whether any drift remains.
 materialized = client.query(f"""
   SELECT
     (SELECT AVG(ABS(body_mass_g - predicted_body_mass_g))
@@ -458,7 +458,7 @@ print(df.iloc[0]['model_card'])
 
 This notebook never ran a `CREATE MODEL`. `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`) and `bigquery-ml/models/boosted_tree_regressor` (`bigquery-ml/models/boosted_tree_regressor/`) train on the identical table, label, and row filter, and their `ML.EVALUATE` output uses the same six column names `AI.EVALUATE` returns here.
 
-**This comparison is indicative, not controlled.** The two `bigquery-ml` figures are those notebooks' stored `ML.EVALUATE` output, which scores an `AUTO_SPLIT` holdout — a different set of rows than this notebook's deterministic `FARM_FINGERPRINT` 70/30 split. Same data, same label, same feature set, different evaluation sample; and the TabFM side moves a little on every rerun besides. Treat the gap as a direction, not a measurement — that is why the table below prints an `evaluated_on` column next to every number.
+**This comparison is indicative, not controlled.** The two `bigquery-ml` figures are those notebooks' stored `ML.EVALUATE` output, which scores an `AUTO_SPLIT` holdout — a different set of rows than this notebook's deterministic `FARM_FINGERPRINT` 70/30 split. Same data, same label, same feature set, different evaluation sample (and TabFM has no model version-pinning parameter across future platform upgrades). Treat the gap as a direction, not a measurement — that is why the table below prints an `evaluated_on` column next to every number.
 
 The TabFM row is read straight out of the Step 4 `AI.EVALUATE` result, so the table always reports what this run actually produced rather than a figure typed in once.
 

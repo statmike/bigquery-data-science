@@ -53,6 +53,7 @@ from bigquery_data_science.tooling.run_notebook import (
     _build_execution_env,
     execute_notebook,
     sanitize_notebook_outputs,
+    sanitize_notebooks,
     scrub_output,
 )
 from bigquery_data_science.tooling.sql_companions import (
@@ -210,7 +211,7 @@ def test_convert_notebook_and_narrative_drift_detection(tmp_path: Path) -> None:
         sync_all_narratives(staged_skills, REPO_ROOT)
         results = check_all_narratives(staged_skills, REPO_ROOT)
     assert results["bigquery-ml"].checked == 62
-    assert results["bigquery-ai"].checked == 46
+    assert results["bigquery-ai"].checked == 48
     assert results["bigquery-ml"].ok
     assert results["bigquery-ai"].ok
     assert not (SKILLS_ROOT / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -1041,7 +1042,7 @@ def test_count_syntax_cards_dynamic_helper(tmp_path: Path) -> None:
     (ai_syn / "INDEX.md").write_text("# Index\n", encoding="utf-8")
     (ai_syn / "notes.txt").write_text("ignored\n", encoding="utf-8")
     assert _count_syntax_cards(tmp_path) == 3
-    assert _count_syntax_cards(SKILLS_ROOT) == 139
+    assert _count_syntax_cards(SKILLS_ROOT) == 140
 
 
 def test_check_markdown_file_single_file_and_relative_label(tmp_path: Path) -> None:
@@ -1055,3 +1056,316 @@ def test_check_markdown_file_single_file_and_relative_label(tmp_path: Path) -> N
     issues = check_markdown_file(bad_md, tmp_path)
     assert len(issues) == 1
     assert issues[0].startswith("bad.md:3:")
+
+
+def test_scrub_output_contextual_placeholders_and_html_escaping(tmp_path: Path) -> None:
+    fake_repo = tmp_path / "custom-checkout"
+    fake_repo.mkdir()
+    fake_token = "ya29." + ("a0AbCdEfGh" * 4)
+    fake_api_key = "AIza" + ("B1c2D3e4F5g6H7i8J9k0L1m2N3o4P5q6R7s")
+    fake_pem = "-----BEGIN PRIVATE KEY-----\nMIIE_FAKE_KEY_MATERIAL\n-----END PRIVATE KEY-----"
+
+    raw = (
+        f"Project: demo-live-proj-999\n"
+        f"Compute SA: 123456789012-compute@developer.gserviceaccount.com\n"
+        f"Repo file: {fake_repo}/bigquery-ai/data/receipts/\n"
+        "Named repo: /Users/alice/Git/bigquery-data-science/bigquery-ai/data/manifest.json\n"
+        r"Win repo: C:\Users\alice\Git\bigquery-data-science\bigquery-ml\train.sql" + "\n"
+        "File URI: file:///Users/alice/Git/bigquery-data-science/README.md\n"
+        "Mac home: /Users/alice/Downloads/sample.csv\n"
+        "Linux home: /home/bob/.config/gcloud/adc.json\n"
+        "Nested home: /usr/local/example/home/carol/work/data.pdf\n"
+        r"Win home: C:\Users\dana\Documents\out.csv" + "\n"
+        f"Token: {fake_token}\n"
+        f"API key: {fake_api_key}\n"
+        f"{fake_pem}\n"
+        "Keep URL1: https://example.com/home/about\n"
+        "Keep URL2: https://example.com/Users/42\n"
+        "Keep demo email: accounts@nexinovations.com\n"
+        "Keep metrics: MAE=241.5037 R2=0.8569 Epoch=1730500000123\n"
+    )
+    scrubbed = scrub_output(raw, ["demo-live-proj-999"], repo_root=fake_repo)
+    assert "Project: your-gcp-project-id" in scrubbed
+    assert "Compute SA: 000000000000-compute@developer.gserviceaccount.com" in scrubbed
+    assert "Repo file: <repo>/bigquery-ai/data/receipts/" in scrubbed
+    assert "Named repo: <repo>/bigquery-ai/data/manifest.json" in scrubbed
+    assert r"Win repo: <repo>\bigquery-ml\train.sql" in scrubbed
+    assert "File URI: file://<repo>/README.md" in scrubbed
+    assert "Mac home: <home>/Downloads/sample.csv" in scrubbed
+    assert "Linux home: <home>/.config/gcloud/adc.json" in scrubbed
+    assert "Nested home: <home>/work/data.pdf" in scrubbed
+    assert r"Win home: <home>\Documents\out.csv" in scrubbed
+    assert "Token: <redacted-access-token>" in scrubbed
+    assert "API key: <redacted-api-key>" in scrubbed
+    assert "<redacted-private-key>" in scrubbed
+    assert "MIIE_FAKE_KEY_MATERIAL" not in scrubbed
+    assert "alice" not in scrubbed and "bob" not in scrubbed and "carol" not in scrubbed
+    assert "https://example.com/home/about" in scrubbed
+    assert "https://example.com/Users/42" in scrubbed
+    assert "accounts@nexinovations.com" in scrubbed
+    assert "MAE=241.5037 R2=0.8569 Epoch=1730500000123" in scrubbed
+    assert scrub_output(scrubbed, ["demo-live-proj-999"], repo_root=fake_repo) == scrubbed
+
+    html_raw = (
+        f"<td>{fake_repo}/bigquery-ai/data/doc.pdf</td>"
+        "<td>/Users/alice/Downloads/sample.csv</td>"
+        f"<td>{fake_token}</td>"
+    )
+    html_scrubbed = scrub_output(html_raw, [], repo_root=fake_repo, escape_html=True)
+    assert "<td>&lt;repo&gt;/bigquery-ai/data/doc.pdf</td>" in html_scrubbed
+    assert "<td>&lt;home&gt;/Downloads/sample.csv</td>" in html_scrubbed
+    assert "<td>&lt;redacted-access-token&gt;</td>" in html_scrubbed
+    assert scrub_output(html_scrubbed, [], repo_root=fake_repo, escape_html=True) == html_scrubbed
+
+
+def test_sanitize_notebooks_strictly_code_outputs_only_preserves_everything_else(
+    tmp_path: Path,
+) -> None:
+    fake_repo = tmp_path / "bigquery-data-science"
+    nb_dir = fake_repo / "bigquery-ai" / "workflows" / "demo"
+    nb_dir.mkdir(parents=True)
+    nb_path = nb_dir / "demo.ipynb"
+
+    fake_token = "ya29." + ("x9Yz012345" * 4)
+    markdown_source = [
+        "# Demo\n",
+        "Markdown example untouched: projects/123456789012/locations/us and /Users/alice/doc.pdf\n",
+    ]
+    raw_source = ["Raw cell untouched: /home/bob/raw.txt and my-live-proj-999\n"]
+    code_source = [
+        'PROJECT_ID = "my-live-proj-999"\n',
+        'SA = "123456789012-compute@developer.gserviceaccount.com"\n',
+        'LOCAL = "/Users/alice/Git/bigquery-data-science/bigquery-ai/data"\n',
+    ]
+    png_payload = "iVBORw0KGgoAAAANSUhEUgAA_projects/123456789012/my-live-proj-999"
+
+    notebook_doc = {
+        "cells": [
+            {
+                "cell_type": "markdown",
+                "id": "md-1",
+                "metadata": {"keep": True},
+                "source": markdown_source,
+            },
+            {
+                "cell_type": "raw",
+                "id": "raw-1",
+                "metadata": {},
+                "source": raw_source,
+            },
+            {
+                "cell_type": "code",
+                "id": "code-1",
+                "execution_count": 7,
+                "metadata": {"tags": ["demo"]},
+                "source": code_source,
+                "outputs": [
+                    {
+                        "name": "stdout",
+                        "output_type": "stream",
+                        "text": [
+                            "Project: my-live-proj-999\n",
+                            "SA: 123456789012-compute@developer.gserviceaccount.com\n",
+                            f"Saved to {fake_repo}/bigquery-ai/data/out.csv\n",
+                            "Home cache: /home/bob/.cache/demo.json\n",
+                            "-----BEGIN PRIVATE KEY-----\n",
+                            "FAKE_LINE_1\n",
+                            "-----END PRIVATE KEY-----\n",
+                            "Metrics: MAE=241.5037 accounts@nexinovations.com https://example.com/home/about\n",
+                        ],
+                    },
+                    {
+                        "output_type": "execute_result",
+                        "execution_count": 7,
+                        "metadata": {},
+                        "data": {
+                            "text/plain": [
+                                f"path={fake_repo}/bigquery-ai/README.md token={fake_token}\n"
+                            ],
+                            "text/html": [
+                                f"<table><tr><td>{fake_repo}/bigquery-ai/README.md</td>"
+                                "<td>/Users/alice/Downloads/a.csv</td></tr></table>\n"
+                            ],
+                        },
+                    },
+                    {
+                        "output_type": "display_data",
+                        "metadata": {},
+                        "data": {
+                            "image/png": png_payload,
+                        },
+                    },
+                ],
+            },
+        ],
+        "metadata": {
+            "kernelspec": {
+                "display_name": "BigQuery Data Science",
+                "language": "python",
+                "name": "bigquery-data-science",
+            }
+        },
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+
+    original_text = json.dumps(notebook_doc, indent=2, ensure_ascii=False) + "\n"
+    nb_path.write_text(original_text, encoding="utf-8")
+
+    # 1. Read-only check detects issues and never writes to disk
+    check_res = sanitize_notebooks(
+        fake_repo,
+        repo_root=fake_repo,
+        fix=False,
+        project_ids=("my-live-proj-999",),
+        detect_env_project=False,
+    )
+    assert not check_res.ok
+    assert check_res.scanned_notebooks == 1
+    assert check_res.modified_notebooks == 0
+    assert nb_path.read_text(encoding="utf-8") == original_text
+    categories = {finding.category for finding in check_res.findings}
+    assert {
+        "runtime-project-id",
+        "compute-service-account",
+        "local-repo-path",
+        "local-home-path",
+        "private-key",
+        "oauth-access-token",
+    } <= categories
+
+    # 2. Fix mode redacts ONLY code-cell text/HTML outputs, preserving everything else
+    fix_res = sanitize_notebooks(
+        fake_repo,
+        repo_root=fake_repo,
+        fix=True,
+        project_ids=("my-live-proj-999",),
+        detect_env_project=False,
+    )
+    assert fix_res.ok, fix_res.findings
+    assert fix_res.modified_notebooks == 1
+    assert fix_res.sanitized_outputs == 2
+
+    fixed_text = nb_path.read_text(encoding="utf-8")
+    assert fixed_text.endswith("\n")
+    assert fixed_text.splitlines()[1].startswith('  "cells"')
+    fixed = json.loads(fixed_text)
+
+    # Non-output fields are 100% untouched
+    assert fixed["cells"][0]["source"] == markdown_source
+    assert fixed["cells"][1]["source"] == raw_source
+    assert fixed["cells"][2]["source"] == code_source
+    assert fixed["cells"][2]["execution_count"] == 7
+    assert fixed["cells"][2]["metadata"] == {"tags": ["demo"]}
+    assert fixed["metadata"] == notebook_doc["metadata"]
+
+    # Binary image/png output is 100% untouched
+    assert fixed["cells"][2]["outputs"][2]["data"]["image/png"] == png_payload
+
+    # Stream output carries contextual placeholders and preserves legitimate results
+    stream_joined = "".join(fixed["cells"][2]["outputs"][0]["text"])
+    assert "Project: your-gcp-project-id" in stream_joined
+    assert "SA: 000000000000-compute@developer.gserviceaccount.com" in stream_joined
+    assert "Saved to <repo>/bigquery-ai/data/out.csv" in stream_joined
+    assert "Home cache: <home>/.cache/demo.json" in stream_joined
+    assert "<redacted-private-key>" in stream_joined
+    assert "FAKE_LINE_1" not in stream_joined
+    assert "Metrics: MAE=241.5037 accounts@nexinovations.com https://example.com/home/about" in (
+        stream_joined
+    )
+
+    # Execute result uses plain <repo> in text/plain and escaped &lt;repo&gt;/&lt;home&gt; in HTML
+    exec_data = fixed["cells"][2]["outputs"][1]["data"]
+    assert "".join(exec_data["text/plain"]) == (
+        "path=<repo>/bigquery-ai/README.md token=<redacted-access-token>\n"
+    )
+    assert "".join(exec_data["text/html"]) == (
+        "<table><tr><td>&lt;repo&gt;/bigquery-ai/README.md</td>"
+        "<td>&lt;home&gt;/Downloads/a.csv</td></tr></table>\n"
+    )
+
+    # 3. Second fix pass is a 100% idempotent no-op
+    second_res = sanitize_notebooks(
+        fake_repo,
+        repo_root=fake_repo,
+        fix=True,
+        project_ids=("my-live-proj-999",),
+        detect_env_project=False,
+    )
+    assert second_res.ok
+    assert second_res.modified_notebooks == 0
+    assert second_res.sanitized_outputs == 0
+    assert nb_path.read_text(encoding="utf-8") == fixed_text
+
+
+def test_sanitize_notebooks_cli_and_unhandled_error_outputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+    monkeypatch.delenv("GCLOUD_PROJECT", raising=False)
+    monkeypatch.delenv("GCP_PROJECT", raising=False)
+
+    # Full real repository must pass read-only check cleanly
+    assert (
+        main(["sanitize-notebooks", "--check", "--repo-root", str(REPO_ROOT), str(REPO_ROOT)]) == 0
+    )
+
+    # Local .env detection + unhandled execution error preservation
+    work_root = tmp_path / "repo"
+    nb_dir = work_root / "bigquery-ai"
+    nb_dir.mkdir(parents=True)
+    (work_root / ".env").write_text("GOOGLE_CLOUD_PROJECT=env-demo-proj-42\n", encoding="utf-8")
+    nb_path = nb_dir / "err.ipynb"
+    nb_doc = {
+        "cells": [
+            {
+                "cell_type": "code",
+                "execution_count": 1,
+                "metadata": {},
+                "source": ["raise ValueError('boom')\n"],
+                "outputs": [
+                    {
+                        "output_type": "error",
+                        "ename": "ValueError",
+                        "evalue": "Failed on env-demo-proj-42 in /Users/alice/work.py",
+                        "traceback": [
+                            "Traceback: projects/123456789012/locations/us",
+                        ],
+                    }
+                ],
+            }
+        ],
+        "metadata": {},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    nb_path.write_text(json.dumps(nb_doc, indent=1) + "\n", encoding="utf-8")
+
+    # --check fails on both env project ID / paths and error output
+    assert (
+        main(["sanitize-notebooks", "--check", "--repo-root", str(work_root), str(work_root)]) == 1
+    )
+
+    # --fix redacts evalue/traceback but refuses to delete the error output (still returns 1)
+    assert main(["sanitize-notebooks", "--fix", "--repo-root", str(work_root), str(work_root)]) == 1
+    repaired = json.loads(nb_path.read_text(encoding="utf-8"))
+    err_out = repaired["cells"][0]["outputs"][0]
+    assert err_out["output_type"] == "error"
+    assert err_out["evalue"] == "Failed on your-gcp-project-id in <home>/work.py"
+    assert err_out["traceback"] == ["Traceback: projects/000000000000/locations/us"]
+
+    # With --allow-error-outputs, the redacted notebook now passes cleanly
+    assert (
+        main(
+            [
+                "sanitize-notebooks",
+                "--check",
+                "--allow-error-outputs",
+                "--repo-root",
+                str(work_root),
+                str(work_root),
+            ]
+        )
+        == 0
+    )

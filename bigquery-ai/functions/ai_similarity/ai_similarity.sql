@@ -78,8 +78,9 @@ ORDER BY similarity DESC;
 
 
 -- =============================================================================
--- Example 5: Built-in model (no Vertex AI charges)
+-- Example 5: Built-in model — embeddinggemma-300m (GA 2026-11-24, no Vertex AI charges)
 -- =============================================================================
+-- Note: embeddinggemma-2 is currently supported in AI.EMBED only (rejected by AI.SIMILARITY).
 SELECT
   text_a,
   text_b,

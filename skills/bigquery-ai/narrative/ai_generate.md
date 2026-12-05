@@ -181,6 +181,7 @@ Override the default model (`gemini-3.5-flash-lite`) with any current GA Gemini 
 - `'gemini-4-argon'` — Preferred Pro / frontier reasoning default (`$2.00 / $10.00` through Nov 30, 2026; `$4.00 / $20.00` Dec 1+)
 - `'gemini-4-carbon'` (GA `2026-11-10`) — Frontier / Pro reasoning model alongside `gemini-4-argon` (`$2.00 / $10.00` through Nov 30, 2026; `$4.00 / $20.00` Dec 1+)
 - `'gemini-4-hydrogen'` (GA `2026-11-12`) — Gemini 4 speed & efficiency model for everyday coding, agentic workflows, multimodal analysis, and tool use (`$1.50 / $7.50` per 1M input/output tokens; `65,536` max output tokens per segment)
+- `'gemini-4-neon'` (GA `2026-11-19`) — Latest GA Gemini 4 reasoning & synthesis endpoint
 
 ```python
 query = """
@@ -204,6 +205,10 @@ FROM UNNEST([
   STRUCT(
     'gemini-4-hydrogen',
     AI.GENERATE('Write a haiku about data warehouses.', endpoint => 'gemini-4-hydrogen')
+  ),
+  STRUCT(
+    'gemini-4-neon',
+    AI.GENERATE('Write a haiku about data warehouses.', endpoint => 'gemini-4-neon')
   )
 ])
 """
@@ -291,10 +296,12 @@ print(df.iloc[0]['creative_name'])
 
 ### 8. Thinking configuration (`thinking_level`)
 
-Gemini 3.x (`gemini-3.8-flash`) and Gemini 4 (`gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`) models support extended internal reasoning before responding:
-- **Unified context & sampling:** All three Gemini 4 models share a unified `1,048,576`-token input+output context window, ignore custom sampling parameters (`temperature`, `top_p`, `top_k`), and configure reasoning via `thinking_config.thinking_level` instead of `thinking_budget`.
-- **Supported `thinking_level` values in BigQuery SQL `model_params`:** `"LOW"`, `"MEDIUM"` (default), and `"HIGH"` are accepted on all three Gemini 4 models (`gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`).
+Gemini 3.x (`gemini-3.8-flash`) and Gemini 4 (`gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`) models support extended internal reasoning before responding:
+- **Unified context & sampling:** All four Gemini 4 models share a unified `1,048,576`-token input+output context window, ignore custom sampling parameters (`temperature`, `top_p`, `top_k`), and configure reasoning via `thinking_config.thinking_level` instead of `thinking_budget`.
+- **Supported `thinking_level` values in BigQuery SQL `model_params`:** `"LOW"`, `"MEDIUM"` (default), and `"HIGH"` are accepted on all four Gemini 4 models (`gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`).
 - **Empirical validation behavior (`"XHIGH"` / `"MINIMAL"` / `thinking_budget`):** Even though the Vertex AI Gemini 4 Hydrogen model card lists `"XHIGH"`, BigQuery's SQL `model_params` `GenerateContent` proto validator currently rejects both `"MINIMAL"` and `"XHIGH"` (as well as `thinking_budget`) at query analysis time (`400 The model_params is invalid and does not conform to the GenerateContent request body`).
+
+> **FinOps telemetry (`gen_ai_stats`):** Because Gemini 4 reasoning tokens (`thoughts_token_count`) bill at output token rates—even on short prompts—audit exact job-level input, candidate, and thoughts tokens in `region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats` (`WHERE statement_type != 'SCRIPT'`), as demonstrated below. Note also that while `XHIGH` is rejected at SQL analysis time, passing `MINIMAL` or `thinking_budget` to `gemini-4-neon` fails per-row at Vertex runtime (`status` = `INVALID_ARGUMENT`).
 
 ```python
 query = """
@@ -339,10 +346,37 @@ FROM UNNEST([
       endpoint => 'gemini-4-hydrogen',
       model_params => JSON '{"generation_config": {"thinking_config": {"thinking_level": "HIGH"}}}'
     )
+  ),
+  STRUCT(
+    'gemini-4-neon',
+    'LOW',
+    AI.GENERATE(
+      'What is the sum of all prime numbers less than 50?',
+      endpoint => 'gemini-4-neon',
+      model_params => JSON '{"generation_config": {"thinking_config": {"thinking_level": "LOW"}}}'
+    )
   )
 ])
 """
-client.query(query).to_dataframe()
+import time
+job = client.query(query, job_config=bigquery.QueryJobConfig(use_query_cache=False))
+display(job.to_dataframe())
+
+# Audit exact billed prompt, output, and thoughts tokens via INFORMATION_SCHEMA.JOBS.gen_ai_stats
+time.sleep(2)
+stats_df = client.query(f'''
+SELECT
+  es.endpoint,
+  es.traffic_type,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS output_tokens,
+  es.thoughts_token_count
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id = '{job.job_id}'
+  AND statement_type != 'SCRIPT'
+''').to_dataframe()
+display(stats_df)
 ```
 
 ### 9. Grounding with Google Search

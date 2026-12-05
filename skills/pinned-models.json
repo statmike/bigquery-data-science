@@ -1,6 +1,6 @@
 {
   "_comment": "Allow list for `bigquery-data-science check-pinned-models` (also run by `bigquery-data-science sweep`). Keys are repo-relative project paths; `*` applies to every project, and `deprecated` maps retired model/endpoint literals to their recommended replacements for `review-sql`. A model or endpoint literal pinned anywhere in a project (notebook code cells, .sql, fenced code in markdown, .py) that is not listed in `*` or the project key fails the check.",
-  "updated": "2026-11-13",
+  "updated": "2026-12-01",
   "*": [
     "text-embedding-005",
     "text-multilingual-embedding-002",
@@ -8,6 +8,8 @@
     "gemini-embedding-2",
     "multimodalembedding@001",
     "embeddinggemma-300m",
+    "embeddinggemma-2",
+    "semantic-ranker-default@latest",
     "nmt",
     "translation-llm"
   ],
@@ -24,6 +26,7 @@
     "gemini-4-argon",
     "gemini-4-carbon",
     "gemini-4-hydrogen",
+    "gemini-4-neon",
     "TimesFM 2.5",
     "TimesFM 3.0",
     "claude-sonnet-4-20250514",
@@ -45,6 +48,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -56,6 +60,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -67,6 +72,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -78,6 +84,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -89,6 +96,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -100,6 +108,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -111,6 +120,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -123,6 +133,7 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -134,12 +145,16 @@
       "gemini-4-argon",
       "gemini-4-carbon",
       "gemini-4-hydrogen",
+      "gemini-4-neon",
       "gemini-3.5-flash-lite",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
       "gemini-3.5-flash",
       "gemini-3.1-flash-lite",
       "claude-sonnet-4-20250514"
+    ],
+    "AI.RANK": [
+      "semantic-ranker-default@latest"
     ]
   },
   "legacy_models": {
@@ -193,4 +208,3 @@
     "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite"
   }
 }
-

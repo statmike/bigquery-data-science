@@ -89,3 +89,32 @@ SELECT
       [OBJ.MAKE_REF('gs://BUCKET/path/to/invoice.pdf', 'PROJECT_ID.LOCATION.CONNECTION_ID')] AS object_refs
     )
   ) AS is_invoice;
+
+
+-- =============================================================================
+-- Example 7: Optimized mode — optimization_mode => 'MINIMIZE_COST' (GA)
+-- =============================================================================
+-- Promoted to GA (2026-11-17). On ~3,000+ rows with embeddings (here built-in
+-- GA embeddinggemma-300m at $0 Vertex embedding cost), BigQuery samples rows to
+-- train a local distilled classifier, enforces an automatic F1 quality gate,
+-- and scores remaining rows locally. Inspect cost_optimization_stats in
+-- region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats.
+WITH docs AS (
+  SELECT title, AI.EMBED(title, model => 'embeddinggemma-300m').result AS emb
+  FROM (
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions` WHERE tags LIKE '%python%' AND tags NOT LIKE '%android%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1750)
+    UNION ALL
+    (SELECT title FROM `bigquery-public-data.stackoverflow.posts_questions` WHERE tags LIKE '%android%' AND tags NOT LIKE '%python%' AND title IS NOT NULL AND creation_date >= TIMESTAMP '2022-01-01' LIMIT 1750)
+  )
+)
+SELECT
+  COUNT(*) AS total_rows,
+  COUNTIF(is_android) AS android_rows
+FROM (
+  SELECT AI.IF(
+    CONCAT(title, ' is a question about Android mobile app development'),
+    embeddings => emb,
+    optimization_mode => 'MINIMIZE_COST'
+  ) AS is_android
+  FROM docs
+);

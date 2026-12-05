@@ -6,7 +6,7 @@
 -- model object, no connection -- a TVF straight over a table or query.
 --
 -- All three take a relation as the first positional argument and the column
--- names as STRING named arguments. Preview as of 2026-08-20.
+-- names as STRING named arguments. GA as of 2026-11-24.
 --
 -- GOTCHA these are not the same thing as ML.DETECT_ANOMALIES. See Example 7 --
 -- measured on this exact series, ML.DETECT_CHANGE_POINTS' change windows and

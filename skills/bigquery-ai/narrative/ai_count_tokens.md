@@ -115,7 +115,7 @@ client.query(query).to_dataframe()
 
 ### 4. Specify a model endpoint
 
-`endpoint` selects which model's tokenizer rules to use. If omitted, the default model used by `AI.GENERATE` (`gemini-3.5-flash-lite`) is used. Below we compare input token counts across all current GA Gemini 3.x and Gemini 4 endpoints (`gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, and `gemini-3.5-flash-lite`).
+`endpoint` selects which model's tokenizer rules to use. If omitted, the default model used by `AI.GENERATE` (`gemini-3.5-flash-lite`) is used. Below we compare input token counts across all current GA Gemini 3.x and Gemini 4 endpoints (`gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, and `gemini-3.5-flash-lite`).
 
 ```python
 query = """
@@ -125,6 +125,7 @@ SELECT
   AI.COUNT_TOKENS(review, endpoint => 'gemini-4-argon').result AS tokens_4_argon,
   AI.COUNT_TOKENS(review, endpoint => 'gemini-4-carbon').result AS tokens_4_carbon,
   AI.COUNT_TOKENS(review, endpoint => 'gemini-4-hydrogen').result AS tokens_4_hydrogen,
+  AI.COUNT_TOKENS(review, endpoint => 'gemini-4-neon').result AS tokens_4_neon,
   AI.COUNT_TOKENS(review, endpoint => 'gemini-3.5-flash-lite').result AS tokens_3_5_flash_lite
 FROM `bigquery-public-data.imdb.reviews`
 LIMIT 5
@@ -135,6 +136,8 @@ client.query(query).to_dataframe()
 ### 5. Estimate cost/size before a batch AI job
 
 Because counting is free, aggregate token counts across a column to size a workload *before* running the paid generation functions over it.
+
+> **Pre-flight vs post-run telemetry:** `AI.COUNT_TOKENS` estimates **input tokens** before execution at zero Vertex AI cost; after running a job (especially on Gemini 4 models that emit internal `thoughts_token_count`), inspect `INFORMATION_SCHEMA.JOBS.gen_ai_stats` (`WHERE statement_type != 'SCRIPT'`) for exact billed input, output, and thinking tokens.
 
 ```python
 query = """

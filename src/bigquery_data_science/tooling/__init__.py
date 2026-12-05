@@ -10,6 +10,7 @@ __all__ = [
     "narrative_drift",
     "pinned_models",
     "reference_structure",
+    "run_notebook",
     "sync_syntax",
     "validate",
 ]
