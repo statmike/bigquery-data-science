@@ -9,7 +9,7 @@
 **Prerequisites (End-User Credentials):**
 - Enable the **Discovery Engine API** (`discoveryengine.googleapis.com`) in the project running the query.
 - Grant the caller **`roles/discoveryengine.viewer`** (which includes `discoveryengine.rankingConfigs.rank`).
-- **No `CREATE MODEL` and no `connection_id`** — `AI.RANK` always uses end-user credentials (EUC) and calls the Agent Search / Discovery Engine ranking API directly.
+- **No `CREATE MODEL` and no `connection_id`** — `AI.RANK` always uses end-user credentials (EUC) and calls the Discovery Engine Ranking API directly.
 
 **When to use it:**
 - **Stage 2 precision reranking** on top of `VECTOR_SEARCH` or a filtered table/CTE (retrieve top 50–200 candidates cheaply, then cross-encode to find the exact top 5–10)

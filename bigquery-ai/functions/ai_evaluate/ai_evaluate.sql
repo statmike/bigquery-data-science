@@ -36,20 +36,23 @@
 --   (inspectable per job in INFORMATION_SCHEMA.JOBS.gen_ai_stats under
 --   endpoint = 'TabFM-1.1').
 --
--- Reproducibility: this function is NOT reproducible run to run, on either
---   branch, and pinning `model` does not fix it. On a deterministic synthetic
---   series with `model` and `context_window` both pinned and the query cache
---   off, 2 of 16 runs returned mean_absolute_error 0.5913808905590097 where the
---   other 14 returned 0.8652198481135486 -- a ~32% swing. The majority value is
---   the correct one: it equals MAE computed by hand from AI.FORECAST output
---   over the same history and horizon. AI.FORECAST is steadier but not
---   bit-stable (10 pinned runs: 2.5 gave 2 vectors differing in the 3rd
---   significant figure; 3.0 gave 2 differing from the 7th). Not
---   explained by context window (every legal value swept), horizon truncation,
---   or version mixing. Mechanism
---   unknown. Materialize the metric once rather than re-running this function,
---   and when a number must be defensible recompute it from AI.FORECAST output
---   with ordinary SQL, which is deterministic.
+-- Reproducibility: behavior differs by branch.
+--   - TimesFM branch: NOT reproducible run to run, and pinning `model` does not
+--     fix it. On a deterministic synthetic series with `model` and
+--     `context_window` both pinned and the query cache off, 2 of 16 runs
+--     returned mean_absolute_error 0.5913808905590097 where the other 14
+--     returned 0.8652198481135486 -- a ~32% swing. The majority value is the
+--     correct one: it equals MAE computed by hand from AI.FORECAST output over
+--     the same history and horizon. AI.FORECAST is steadier with minor spread
+--     (10 pinned runs: 2.5 gave 2 vectors differing in the 3rd significant
+--     figure; 3.0 gave 2 differing from the 7th). Not explained by context
+--     window (every legal value swept), horizon truncation, or version mixing;
+--     mechanism unknown. Materialize the metric once, or when a number must be
+--     defensible recompute it from AI.FORECAST output with ordinary SQL.
+--   - TabFM 1.1 branch: bit-identical across repeated uncached runs. Still
+--     materialize AI.PREDICT output once and score it with ML.METRICS rather
+--     than calling both AI.PREDICT and AI.EVALUATE, to avoid paying TabFM token
+--     billing twice and to stay insulated against future silent model upgrades.
 --
 -- Full reference: ../../RESOURCES.md
 -- Official docs: https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate

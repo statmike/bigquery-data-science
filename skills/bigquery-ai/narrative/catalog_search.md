@@ -5,12 +5,13 @@
 Semantic search understands *meaning*. Full-text search matches *tokens*. A product catalog needs both — the same shopper types `a warm layer for a chilly hike` and a 32-character SKU in the same session, and each query breaks the other kind of search:
 
 1. **Build** a 7,275-product catalog with autonomous embedding generation
-2. **Prove** where each signal fails alone — an exact SKU lookup and a paraphrased need
-3. **Compare** `AI.SEARCH` in `VECTOR`, `HYBRID`, and `AUTO` mode
-4. **Materialize** the vectors into a second table and build a hybrid `CREATE VECTOR INDEX`
-5. **Sweep** `top_k` on a `VECTOR_SEARCH` with a separate lexical query value and measure how deep a lexical match can reach
-6. **Hit** the batch-vs-hybrid constraint on purpose
-7. **Rerank** top candidates with Stage 2 cross-encoder scoring (`AI.SEARCH(..., rerank => TRUE)` and `VECTOR_SEARCH` → `AI.RANK`, both GA)
+2. **Choose** two head-to-head queries — an exact SKU lookup and a paraphrased need
+3. **Prove** where each signal fails alone (`SEARCH()` full-text vs `AI.SEARCH` in `VECTOR` mode)
+4. **Compare** `AI.SEARCH` in `VECTOR`, `HYBRID`, and `AUTO` mode
+5. **Materialize** the generated vectors into a plain `ARRAY<FLOAT64>` column in a second table so they can be indexed
+6. **Build** a hybrid `CREATE VECTOR INDEX` with `STORING` and `lexical_search_columns`
+7. **Sweep** `top_k` on `VECTOR_SEARCH` with an explicit lexical query, measure hybrid reach, and hit the batch-vs-hybrid constraint on purpose
+8. **Rerank** top candidates with Stage 2 cross-encoder scoring (`AI.SEARCH(..., rerank => TRUE)` and `VECTOR_SEARCH` → `AI.RANK`, both GA)
 
 **What this demonstrates:**
 - Where pure semantic search fails: an exact SKU lookup, where the token was never embedded
@@ -21,6 +22,7 @@ Semantic search understands *meaning*. Full-text search matches *tokens*. A prod
 - `CREATE VECTOR INDEX ... STORING(...)` with `lexical_search_columns`, and why `STORING` is mandatory
 - Hybrid returns a fused rank score, not a distance — `1 - (1/(60 + rank_vector) + 1/(61 + rank_lexical))`, on a scale that is not comparable across modes
 - A vector index cannot be created on an autonomous-embedding column, which forces a two-table design
+- Stage 2 cross-encoder reranking with `AI.SEARCH(..., rerank => TRUE)` and standalone `VECTOR_SEARCH` → `AI.RANK` — evaluating the query and each candidate's text jointly to improve top-5 precision after Stage 1 retrieval
 
 **Functions used:** `functions/ai_embed` (`AI.EMBED`) | `functions/ai_search` (`AI.SEARCH`) | `functions/vector_search` (`VECTOR_SEARCH`) | `functions/ai_rank` (`AI.RANK`)
 

@@ -16,7 +16,7 @@ Predict on a tabular dataset with **no model training**. BigQuery's Tabular Foun
 - Regression and classification from one function, distinguished only by the label column's type
 - `predicted_<label>_probs` — the per-class probabilities that come back with a classification
 - Framing "where is my model weak?" as a contribution-analysis question without making it circular
-- Run-to-run drift: TabFM is not deterministic, and Step 4 measures how far two runs of identical SQL land apart
+- Repeatability and materialization: TabFM 1.1 produces bit-identical results across repeated runs, and Step 4 checks for drift while showing why materializing once still avoids double token billing and future silent model upgrades
 - An honest head-to-head against trained BigQuery ML models on the identical rows
 
 **Functions used:** `functions/ai_predict` (`AI.PREDICT`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`) | `functions/ai_generate` (`AI.GENERATE`)
@@ -105,7 +105,7 @@ print(f'Connection {CONNECTION_ID} ready (SA: {sa})')
 
 TabFM is *in-context*: the training data is an argument to the query, not a stored artifact. There is no model object to create, so the only preparation this workflow needs is a clean train/test split.
 
-`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). That is the *only* thing pinned down here. TabFM itself is not deterministic: identical SQL over the identical split returns slightly different predictions each time it runs, and Step 4 prints how far apart two runs land. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
+`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). TabFM 1.1 is bit-identical across repeated uncached runs on the same split, and Step 4 checks for any drift while showing why materializing once still avoids paying TabFM token billing twice and insulates downstream queries from future silent model upgrades. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
 
 `AI.PREDICT` accepts `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, and `BIGNUMERIC` columns only — no `DATE`, `TIMESTAMP`, `JSON`, `GEOGRAPHY`, `ARRAY`, or `STRUCT`. All seven penguin columns qualify as-is, so nothing needs casting or extracting here.
 
@@ -163,7 +163,7 @@ FROM AI.PREDICT(
 """
 client.query(query).result()
 
-# Materialized on purpose: each TabFM call costs 30-95 seconds and Steps 5 and 6 reuse these rows
+# Materialized on purpose: avoids paying TabFM token billing twice and keeps Steps 5 and 6 pinned to one snapshot
 client.query(f"""
   SELECT species, island, sex, body_mass_g, predicted_body_mass_g,
          ROUND(body_mass_g - predicted_body_mass_g, 1) AS residual
@@ -245,8 +245,8 @@ display(reg_metrics)
 print('Classification (sex):')
 display(clf_metrics)
 
-# AI.EVALUATE ran TabFM again, so it scored a different set of predictions than Steps 2 and 3
-# materialized. Recompute the same two headline metrics from those tables and print the drift.
+# AI.EVALUATE ran TabFM again rather than reading the tables materialized in Steps 2 and 3.
+# Recompute the same two headline metrics from those tables and check whether any drift remains.
 materialized = client.query(f"""
   SELECT
     (SELECT AVG(ABS(body_mass_g - predicted_body_mass_g))

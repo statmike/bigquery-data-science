@@ -15,6 +15,7 @@ A complete document-based Retrieval-Augmented Generation (RAG) pipeline built en
 - Enforcing `AI.CHUNK_DOCUMENT`'s three-way `status` contract (`WHERE status = ''`) before embedding
 - Comparing all four `AI.CHUNK_DOCUMENT` input modes: Object Table (`TABLE`), inline `OBJ.MAKE_REF` subquery, GCS URI wildcard, and pre-parsed `AI.PARSE_DOCUMENT(..., options => JSON '{"schema": "raw-docai"}')` (`parsed_document` — *"Parse Once, Chunk Many Times"*)
 - Unified task-agnostic 3,072-dimensional embeddings (`gemini-embedding-2`, no `task_type` needed) and page-cited grounded generation vs ungrounded direct generation
+- Stage 2 cross-encoder reranking (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3 → `AI.GENERATE`) to score candidate chunks jointly with the question before answer generation
 
 **Functions used:** `functions/ai_chunk_document` (`AI.CHUNK_DOCUMENT`) | `functions/ai_parse_document` (`AI.PARSE_DOCUMENT`) | `functions/ai_embed` (`AI.EMBED`) | `functions/vector_search` (`VECTOR_SEARCH`) | `functions/ai_rank` (`AI.RANK`) | `functions/ai_generate` (`AI.GENERATE`)
 

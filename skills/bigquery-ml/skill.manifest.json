@@ -6,8 +6,8 @@
     "feature_store.md": "functions/feature_store/feature_store.ipynb",
     "feature_store_workflow.md": "workflows/feature_store/feature_store.ipynb"
   },
-  "generated_date": "2026-12-01",
-  "source_commit": "d645c1e",
+  "generated_date": "2026-12-05",
+  "source_commit": "4ae6a77",
   "reference_files": [
     "classification.md",
     "model-management.md",

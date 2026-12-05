@@ -2,27 +2,34 @@
 
 # Enterprise Search, Cross-Encoder Reranking & FinOps Governance — BigQuery AI Functions
 
-A complete zero-ETL enterprise knowledge retrieval, tagging, synthesis, and FinOps governance pipeline built entirely inside BigQuery SQL — composing six November–December 2026 capabilities on real public datasets (`bigquery-public-data.bbc_news.fulltext` and `bigquery-public-data.stackoverflow.posts_questions`):
+Vector recall alone surfaces broad semantic matches, not necessarily the sharpest top-5 evidence — and running retrieval, multi-label tagging, and executive synthesis over enterprise text creates real token spend that needs to be measured, bounded, and audited. This workflow builds an end-to-end search, classification, synthesis, and FinOps governance pipeline inside BigQuery SQL over two public datasets (`bigquery-public-data.bbc_news.fulltext` and `bigquery-public-data.stackoverflow.posts_questions`):
 
-1. **Zero-ETL Indexing (`CREATE AI INDEX` vs In-BigQuery `AI.EMBED`)**: Compare Preview `CREATE AI INDEX ... (AUTO COLUMNS)` against in-BigQuery long-context `embeddinggemma-2` (Preview, `8,192` ctx, `$0` Agent Platform spend) and GA `embeddinggemma-300m` (`$0` Agent Platform + `$0` token spend; BQ slots only)
-2. **Two-Stage Retrieval & Cross-Encoder Reranking (`AI.SEARCH` & `VECTOR_SEARCH` → `AI.RANK`)**: Contrast 2-argument `AI.SEARCH(TABLE t, 'query')`, GA `AI.SEARCH(..., rerank => TRUE)`, and GA two-stage `VECTOR_SEARCH` → `AI.RANK`
-3. **GA Optimized-Mode Multi-Label Tagging (`AI.CLASSIFY`)**: Run multi-label classification on retrieved BBC articles AND benchmark GA `AI.CLASSIFY(..., output_mode => 'multi', optimization_mode => 'MINIMIZE_COST')` over `3,600` technical KB records using `$0`-Vertex `embeddinggemma-300m` embeddings
-4. **Grounded Executive Synthesis (`AI.AGG` on GA `gemini-4-neon`)**: Synthesize top cross-encoder reranked evidence into a typed `STRUCT` via `output_schema` with `NOT NULL OPTIONS(description="...")` and compare token footprints against `gemini-3.8-flash`
-5. **Live FinOps & Token Governance Audit (`INFORMATION_SCHEMA.JOBS.gen_ai_stats`)**: Audit exact prompt, candidate, and reasoning (`thoughts_token_count`) tokens plus `cost_optimization_stats` across every job executed in Steps 1–4, paired with daily GenAI token quotas and least-privilege connection IAM rules
+1. **Index** a 250-article BBC News sample two ways: a managed `CREATE AI INDEX ... (AUTO COLUMNS)` table alongside an in-BigQuery embedded table (`embeddinggemma-2` on full article `body` and `embeddinggemma-300m` on `title`)
+2. **Retrieve and rerank** the same analyst query three ways: 2-argument `AI.SEARCH`, 3-argument `AI.SEARCH(..., rerank => TRUE)`, and two-stage `VECTOR_SEARCH` → `AI.RANK`
+3. **Tag** retrieved articles with multi-label `AI.CLASSIFY`, and benchmark `AI.CLASSIFY(..., output_mode => 'multi', optimization_mode => 'MINIMIZE_COST')` over 3,600 Stack Overflow questions backed by `embeddinggemma-300m` embeddings
+4. **Synthesize** the top-5 cross-encoder reranked articles into a typed `STRUCT` with `AI.AGG` (`output_schema` with `NOT NULL OPTIONS`), comparing `gemini-4-neon` against `gemini-3.8-flash`
+5. **Audit** the embedding, classification, and synthesis jobs from Steps 1, 3, and 4 in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`, measuring prompt, candidate, and reasoning (`thoughts_token_count`) tokens alongside `cost_optimization_stats` (Step 2's `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)` bill through the Discovery Engine Ranking API and leave `gen_ai_stats` as `NULL`)
+
+**What this demonstrates:**
+- Zero-ETL indexing trade-offs: managed `CREATE AI INDEX ... (AUTO COLUMNS)` (Preview) versus explicit in-BigQuery `AI.EMBED` with long-context `embeddinggemma-2` (Preview, 8,192-token window, `$0` Agent Platform spend) and `embeddinggemma-300m` (GA, BigQuery slots only, `$0` token spend) — and why an AI index and explicit vector columns live on separate tables
+- Stage 2 cross-encoder precision: why 2-argument `AI.SEARCH` searches across every AI-indexed column while inline `AI.SEARCH(..., rerank => TRUE)` (GA) requires naming one `STRING` column, and how two-stage `VECTOR_SEARCH` (top-30) → `AI.RANK` (top-5, GA) reorders broad vector recall
+- Cost-optimized multi-label tagging at scale: standard LLM inference on small cohorts (`< 3,000` rows) versus distilled `MINIMIZE_COST` multi-label `AI.CLASSIFY` (GA) over 3,600 rows paired with slot-only `embeddinggemma-300m` embeddings
+- Typed aggregation and reasoning-token accounting: enforcing required fields via `output_schema` `NOT NULL OPTIONS(description=...)` in `AI.AGG`, and comparing `thoughts_token_count` between `gemini-4-neon` and `gemini-3.8-flash`
+- End-to-end FinOps and IAM governance: querying `INFORMATION_SCHEMA.JOBS.gen_ai_stats` across Steps 1, 3, and 4 (filtering `statement_type != 'SCRIPT'` to avoid double-counting), noting that Discovery Engine reranking jobs in Step 2 leave `gen_ai_stats` as `NULL`, inspecting `cost_optimization_stats`, and applying daily token quotas alongside EUC-only and connection-scoped IAM boundaries
 
 **Functions used:** `functions/ai_search` (`AI.SEARCH`) | `functions/ai_rank` (`AI.RANK`) | `functions/ai_embed` (`AI.EMBED`) | `functions/vector_search` (`VECTOR_SEARCH`) | `functions/ai_classify` (`AI.CLASSIFY`) | `functions/ai_agg` (`AI.AGG`)
 
 **Prerequisites:**
 - Enable `bigquery.googleapis.com`, `aiplatform.googleapis.com`, and `discoveryengine.googleapis.com`
-- Caller needs `roles/discoveryengine.viewer` (EUC) for `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)`
-- No `CREATE MODEL` and no BigQuery connection required!
+- Caller needs `roles/discoveryengine.viewer` (end-user credentials) for `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)`
+- No `CREATE MODEL` and no BigQuery connection required
 
 **References:** `README.md` (BigQuery AI README) | `RESOURCES.md` (Full syntax reference) | `setup` (Setup & Governance Guide)
 
 ---
 ## Setup
 
-Set your project and location, authenticate, and ensure the shared `bq_ai_functions` dataset exists. We also keep a `job_ledger` dict to feed every executed `job_id` directly into the Step 5 FinOps audit.
+Set your project and location, authenticate, and ensure the shared `bq_ai_functions` dataset exists. We also keep a `job_ledger` dict to record the embedding, classification, and synthesis `job_id`s from Steps 1, 3, and 4 for the Step 5 FinOps audit (Step 2's `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)` bill through the Discovery Engine Ranking API and leave `gen_ai_stats` as `NULL`).
 
 ```python
 import os
@@ -69,9 +76,10 @@ NO_CACHE = bigquery.QueryJobConfig(use_query_cache=False)
 ---
 ## Step 1 — Zero-ETL Indexing Comparison: `CREATE AI INDEX` vs In-BigQuery `embeddinggemma-2` & `embeddinggemma-300m`
 
-First we prepare an 80-article enterprise news corpus from `bigquery-public-data.bbc_news.fulltext` across two complementary tables (kept separate because **`CREATE AI INDEX` and `CREATE VECTOR INDEX` / autonomous embeddings are mutually exclusive on the same table**):
-1. **`workflow_esr_bbc_index`**: Standard table indexed with Preview **`CREATE AI INDEX ... (AUTO COLUMNS)`** — zero embedding DDL, zero connection, automatically covering `title`, `category`, and `body`.
-2. **`workflow_esr_bbc_embedded`**: Precomputed in-BigQuery vectors comparing long-context **`embeddinggemma-2`** (Preview, `8,192` ctx, `768` dims, billed by BQ compute + model input tokens, `$0` Agent Platform spend) on full article `body` against **`embeddinggemma-300m`** (**GA** `2026-11-24`, `2,048` ctx, `768` dims, BQ slots only, `$0` token spend) on `title`.
+First we prepare a 250-article enterprise news corpus from `bigquery-public-data.bbc_news.fulltext` across two complementary tables (kept separate because **`CREATE AI INDEX` and `CREATE VECTOR INDEX` / autonomous embeddings are mutually exclusive on the same table**). Ordering by `FARM_FINGERPRINT(title)` samples deterministically across the full corpus rather than taking only the first letter of the alphabet (`ORDER BY title` would bias the sample to punctuation and A-initial headlines):
+
+1. **`workflow_esr_bbc_index`**: Standard table indexed with Preview **`CREATE AI INDEX ... (AUTO COLUMNS)`** — no embedding DDL and no connection, automatically covering `title`, `category`, and `body`.
+2. **`workflow_esr_bbc_embedded`**: Precomputed in-BigQuery vectors comparing long-context **`embeddinggemma-2`** (Preview, `8,192` ctx, `768` dims, billed by BQ compute + model input tokens, `$0` Agent Platform spend) on full article `body` against **`embeddinggemma-300m`** (GA, `2,048` ctx, `768` dims, BQ slots only, `$0` token spend) on `title`.
 
 ```python
 # Ensure idempotent re-runs: CREATE OR REPLACE TABLE rejects an existing AI index
@@ -83,8 +91,8 @@ CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_esr_bbc_index` AS
 SELECT title, category, body
 FROM `bigquery-public-data.bbc_news.fulltext`
 WHERE title IS NOT NULL AND body IS NOT NULL
-ORDER BY title
-LIMIT 80
+ORDER BY FARM_FINGERPRINT(title)
+LIMIT 250
 ''').result()
 
 client.query(f'''
@@ -145,10 +153,10 @@ WHERE table_name = 'workflow_esr_bbc_index'
 ---
 ## Step 2 — Two-Stage Retrieval & Cross-Encoder Reranking (`AI.SEARCH` vs `VECTOR_SEARCH` → `AI.RANK`)
 
-Run the same analyst query across three production retrieval patterns:
-- **Pattern A (2-arg AI Index):** `AI.SEARCH(TABLE workflow_esr_bbc_index, query)` searches across **all** AI-indexed columns (`title`, `category`, `body`) in one line of SQL.
-- **Pattern B (3-arg AI Index + GA `rerank => TRUE`):** Naming a single `STRING` column (`'body'`) enables inline Discovery Engine cross-encoder reranking (`rerank_score` DESC). *(Remember: 2-arg `AI.SEARCH` rejects `rerank => TRUE` because cross-encoding must pair `query` against one target column.)*
-- **Pattern C (`VECTOR_SEARCH` → GA `AI.RANK`):** Stage 1 retrieves top-30 candidates via `VECTOR_SEARCH` over our long-context `embeddinggemma-2` vectors (`$0` Agent Platform embedding spend), and Stage 2 cross-encodes `'body'` with `AI.RANK(..., top_n => 5)`. Watch how `vector_rank` reorders into `rerank_position`!
+Run the same analyst query across three retrieval patterns:
+- **Pattern A (2-arg AI Index):** `AI.SEARCH(TABLE workflow_esr_bbc_index, query)` searches across all AI-indexed columns (`title`, `category`, `body`) in one call.
+- **Pattern B (3-arg AI Index + GA `rerank => TRUE`):** Naming a single `STRING` column (`'body'`) enables inline Discovery Engine cross-encoder reranking (`rerank_score` descending). *(2-arg `AI.SEARCH` rejects `rerank => TRUE` because cross-encoding must pair `query` against one target column.)*
+- **Pattern C (`VECTOR_SEARCH` → GA `AI.RANK`):** Stage 1 retrieves top-30 candidates via `VECTOR_SEARCH` over the long-context `embeddinggemma-2` vectors (`$0` Agent Platform embedding spend), and Stage 2 cross-encodes `'body'` with `AI.RANK(..., top_n => 5)`. Comparing `vector_rank` against `rerank_position` shows how much the cross-encoder reorders the initial vector list.
 
 ```python
 SEARCH_QUERY = 'central bank interest rate decisions and inflation outlook'
@@ -215,13 +223,13 @@ display(df_two_stage)
 ```
 
 ---
-## Step 3 — GA Optimized-Mode Multi-Label Tagging (`AI.CLASSIFY`)
+## Step 3 — Optimized-Mode Multi-Label Tagging (`AI.CLASSIFY`)
 
-Promoted to **GA (`2026-11-17`)**, `AI.CLASSIFY` optimized mode (`optimization_mode => 'MINIMIZE_COST'`) now supports **`output_mode => 'multi'`** on cohorts of `~3,000+` rows, training a local distilled classifier over input embeddings and enforcing an automatic per-category Macro F1 quality gate.
+`AI.CLASSIFY` optimized mode (`optimization_mode => 'MINIMIZE_COST'`, GA) supports both single-label and multi-label classification (`output_mode => 'multi'`) on cohorts of roughly 3,000 or more rows. BigQuery trains a local distilled classifier over the supplied embeddings and enforces an automatic per-category Macro F1 quality gate before serving distilled predictions.
 
-Below we run **both**:
-1. Multi-label tagging on our retrieved top-10 BBC cohort (standard LLM inference, since `10 < 3,000` rows).
-2. Large-scale GA **`MINIMIZE_COST`** multi-label tagging across **`3,600`** enterprise technical KB questions (`bigquery-public-data.stackoverflow.posts_questions`) paired with `$0`-Vertex GA `embeddinggemma-300m` embeddings — logging real `cost_optimization_stats` for our Step 5 audit!
+Below we run both paths:
+1. Multi-label tagging on the retrieved top-10 BBC cohort, which uses standard LLM inference because 10 rows is below the distillation threshold.
+2. Multi-label `MINIMIZE_COST` tagging across 3,600 technical questions from `bigquery-public-data.stackoverflow.posts_questions` paired with slot-only `embeddinggemma-300m` embeddings, recording `cost_optimization_stats` for the Step 5 audit.
 
 ```python
 # 3a. Multi-label topic tagging on the top 10 reranked BBC articles
@@ -295,7 +303,7 @@ job_ledger['step3b_optimized_classify'] = opt_cls_job.job_id
 ---
 ## Step 4 — Grounded Executive Synthesis (`gemini-4-neon` vs `gemini-3.8-flash` with `AI.AGG` `NOT NULL OPTIONS`)
 
-Roll up the top 5 cross-encoder reranked BBC articles into a typed executive brief using **`AI.AGG`** with **`NOT NULL OPTIONS(description="...")`**. We run the exact same prompt on both GA **`gemini-4-neon`** (`2026-11-19`) and GA **`gemini-3.8-flash`** so Step 5 can compare their live prompt, candidate, and internal reasoning (`thoughts_token_count`) footprints side-by-side.
+Roll up the top-5 cross-encoder reranked BBC articles into a typed executive brief using `AI.AGG` with `output_schema` and `NOT NULL OPTIONS(description="...")`. Running the identical prompt against both `gemini-4-neon` and `gemini-3.8-flash` lets Step 5 compare their prompt, candidate, and internal reasoning (`thoughts_token_count`) token footprints side by side.
 
 ```python
 def make_agg_sql(endpoint_name):
@@ -345,16 +353,16 @@ display(pd.concat([neon_job.to_dataframe(), flash_job.to_dataframe()], ignore_in
 ---
 ## Step 5 — Live FinOps & Token Governance Audit (`INFORMATION_SCHEMA.JOBS.gen_ai_stats`)
 
-Every generative and built-in model call leaves auditable per-job telemetry in **`region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats`** (always pair with **`WHERE statement_type != 'SCRIPT'`** to prevent double-counting multi-statement scripts!).
+Every generative and built-in model call writes per-job telemetry to `region-<LOCATION>.INFORMATION_SCHEMA.JOBS.gen_ai_stats`. Always filter with `WHERE statement_type != 'SCRIPT'` so multi-statement scripts are not double-counted.
 
-Below we inspect the exact jobs executed in Steps 1–4 to show:
-1. **Endpoint token breakdown**: Notice `embeddinggemma-300m` logs `0` / `NULL` billed tokens (BQ slots only), `embeddinggemma-2` logs input tokens only (zero Agent Platform spend), and `gemini-4-neon` logs **`thoughts_token_count`** (billed at output token rates!) alongside `input_tokens` and `output_tokens`.
-2. **Function & Cost-Optimization telemetry**: Exact `num_processed_rows`, `num_cost_optimized_rows`, and predicted Macro F1 from Step 3b's GA `MINIMIZE_COST` run.
+Below we inspect the embedding, classification, and synthesis jobs recorded from Steps 1, 3, and 4 (Step 2's `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)` bill through the Discovery Engine Ranking API and leave `gen_ai_stats` as `NULL`) to show:
+1. **Endpoint token breakdown:** `embeddinggemma-300m` logs `NULL` billed tokens (BigQuery slots only), `embeddinggemma-2` logs input tokens only (zero Agent Platform spend), and `gemini-4-neon` logs `thoughts_token_count` (billed at output token rates) alongside `input_tokens` and `output_tokens`.
+2. **Function and cost-optimization telemetry:** `num_processed_rows`, `num_cost_optimized_rows`, and predicted Macro F1 from Step 3b's `MINIMIZE_COST` run.
 
 **Production Governance Checklist (see `setup` (Setup & Governance Guide)):**
-- **Daily GenAI Token Quotas:** Cap blast radius per user and project via `GenAiInputTokensPerUserPerDay` (default `150B`) and `GenAiOutputTokensPerUserPerDay` (default `15B`, which **includes `thoughts_token_count`**; excludes `AI.EMBED`).
-- **Least-Privilege Connection Isolation:** For connection-backed Gemini calls, grant analysts **connection-scoped** `roles/bigquery.connectionUser` via REST `:getIamPolicy`/`:setIamPolicy` (`etag`) while withholding `roles/aiplatform.user` from human identities (keep `aiplatform.googleapis.com` enabled on the project). Note that **Authorized Views do not bypass `bigquery.connections.use`** — callers querying a view that executes `AI.GENERATE(..., connection_id => ...)` still need connection-scoped `roles/bigquery.connectionUser`.
-- **EUC-Only Boundary:** Remember `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)` always use end-user credentials (`roles/discoveryengine.viewer`), never a BigQuery connection.
+- **Daily GenAI Token Quotas:** Cap blast radius per user and project via `GenAiInputTokensPerUserPerDay` (default `150B`) and `GenAiOutputTokensPerUserPerDay` (default `15B`, which includes `thoughts_token_count` and excludes `AI.EMBED`).
+- **Least-Privilege Connection Isolation:** For connection-backed Gemini calls, grant analysts connection-scoped `roles/bigquery.connectionUser` via REST `:getIamPolicy`/`:setIamPolicy` (`etag`) while withholding `roles/aiplatform.user` from human identities (keeping `aiplatform.googleapis.com` enabled on the project). Authorized views do not bypass `bigquery.connections.use` — callers querying a view that runs `AI.GENERATE(..., connection_id => ...)` still need connection-scoped `roles/bigquery.connectionUser`.
+- **EUC-Only Boundary:** `AI.RANK` and `AI.SEARCH(..., rerank => TRUE)` always run under end-user credentials (`roles/discoveryengine.viewer`), never a BigQuery connection.
 
 ```python
 time.sleep(3)
@@ -373,7 +381,7 @@ SELECT
   (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS input_tokens,
   (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS output_tokens,
   es.thoughts_token_count
-FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+FROM `region-{LOCATION.lower()}`.INFORMATION_SCHEMA.JOBS,
   UNNEST(gen_ai_stats.endpoint_stats) AS es
 WHERE job_id IN ({job_in})
   AND statement_type != 'SCRIPT'
@@ -393,7 +401,7 @@ SELECT
   fs.num_processed_rows,
   fs.cost_optimization_stats.num_cost_optimized_rows,
   fs.cost_optimization_stats.message AS optimization_message
-FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+FROM `region-{LOCATION.lower()}`.INFORMATION_SCHEMA.JOBS,
   UNNEST(gen_ai_stats.function_stats) AS fs
 WHERE job_id IN ({job_in})
   AND statement_type != 'SCRIPT'
@@ -402,3 +410,18 @@ ORDER BY pipeline_stage, fs.function_name
 print('=== Function & Cost Optimization Telemetry ===')
 display(fn_audit_df)
 ```
+
+---
+## Choosing an indexing and reranking architecture
+
+The three retrieval patterns in Steps 1 and 2 trade setup simplicity against column control, context length, and billing predictability:
+
+| Dimension | `CREATE AI INDEX` + 2-arg `AI.SEARCH` | `CREATE AI INDEX` + 3-arg `AI.SEARCH(..., rerank => TRUE)` | In-BigQuery `AI.EMBED` (`embeddinggemma-2`/`300m`) + `VECTOR_SEARCH` → `AI.RANK` |
+|---|---|---|---|
+| **Launch stage** | Preview (`CREATE AI INDEX` and 2-arg form) | `CREATE AI INDEX` Preview; `rerank => TRUE` GA | `embeddinggemma-300m`, `VECTOR_SEARCH`, `AI.RANK` GA (`embeddinggemma-2` Preview) |
+| **Table and index setup** | One `CREATE AI INDEX ... (AUTO COLUMNS)` statement; no embedding column or connection | Same AI index as 2-arg; no embedding column or connection | Materialized `ARRAY<FLOAT64>` column(s); supports `CREATE VECTOR INDEX` (when >= 5,000 rows and ~10 MB) and `lexical_search_columns` |
+| **Columns searched** | All AI-indexed `STRING` columns (`title`, `category`, `body`) in one call | One named `STRING` column (`'body'`) required by `rerank => TRUE` | Separate embedding columns per field (`embeddinggemma-2` 8,192-token `body`, `embeddinggemma-300m` `title`), and `AI.RANK` can score any `STRING` column |
+| **Stage 2 cross-encoder** | None — single-stage vector distance only | Inline Discovery Engine reranker (`rerank_score` descending, `options => '{"reranker": {"num_candidates": N}}'`) | Explicit two-stage `VECTOR_SEARCH` (top-K) → `AI.RANK(..., top_n => N)` with visibility into `vector_rank` vs `rerank_position` |
+| **IAM and billing** | Managed AI index background slots (`STARTS_WITH(job_id, 'gc_')` in `INFORMATION_SCHEMA.JOBS`) | Same AI index + EUC `roles/discoveryengine.viewer` for Discovery Engine Ranking API | `$0` Agent Platform embedding spend (`embeddinggemma-300m` BQ slots only; `embeddinggemma-2` BQ compute + input tokens in `gen_ai_stats`) + EUC `roles/discoveryengine.viewer` for `AI.RANK` |
+| **Table constraints** | Mutually exclusive with `CREATE VECTOR INDEX` and autonomous embeddings; standard tables only | Same AI index exclusivity; `NULL`/`''` target rows dropped before reranking | Works on any table or CTE; `AI.RANK` rejects input columns literally named `rank` or `score` |
+| **Best for** | Fast multi-column semantic discovery over standard tables with minimal DDL | Single-call top-K precision on one text column without managing embedding columns | Long-context (`8,192`-token) or multi-field corpora needing full control over embeddings, vector/hybrid indexes, and two-stage reranking |

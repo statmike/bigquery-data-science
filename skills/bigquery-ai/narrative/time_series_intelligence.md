@@ -15,9 +15,12 @@ An end-to-end time series analysis pipeline:
 - Using TimesFM (Google's foundation model for time series) — no training required
 - Forecasting with confidence intervals, using `horizon` or `forecast_end_timestamp`
 - Anomaly detection by comparing target data against a forecast baseline
+- Production anomaly guardrails: single-table `AI.DETECT_ANOMALIES` (`target_last_n_points`) and full/rolling `STDDEV_POP` flatline quarantine
 - Quantitative evaluation of forecast quality (MAE, RMSE, MAPE, MASE)
 - Tuning `context_window` to control how much history the model uses
+- Covariate-aware `TimesFM 3.0` holdout backtesting scored deterministically via `ML.METRICS`
 - Explaining *why* a metric changed between two periods with key driver analysis
+- Typed executive synthesis with `AI.AGG` (`NOT NULL OPTIONS` on `gemini-4-neon`) and live `INFORMATION_SCHEMA.JOBS.gen_ai_stats` token auditing
 
 **Functions used:** `functions/ai_forecast` (`AI.FORECAST`) | `functions/ai_detect_anomalies` (`AI.DETECT_ANOMALIES`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`) | `functions/ai_agg` (`AI.AGG`)
 
