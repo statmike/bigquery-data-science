@@ -1,6 +1,6 @@
-# Multi-Skill Composition Playbooks & Unified 34-Workflow Index
+# Multi-Skill Composition Playbooks & Unified 35-Workflow Index
 
-Contents: [1. When to combine multiple skills](#1-when-to-combine-multiple-skills) · [2. Six multi-skill composition playbooks (`bigquery-ai` + `bigquery-ml` + `bigquery-mlops`)](#2-six-multi-skill-composition-playbooks-bigquery-ai--bigquery-ml--bigquery-mlops) · [3. Unified 7-stage problem-first index of all 34 workflows & 9 pipelines](#3-unified-7-stage-problem-first-index-of-all-34-workflows--9-pipelines)
+Contents: [1. When to combine multiple skills](#1-when-to-combine-multiple-skills) · [2. Six multi-skill composition playbooks (`bigquery-ai` + `bigquery-ml` + `bigquery-mlops`)](#2-six-multi-skill-composition-playbooks-bigquery-ai--bigquery-ml--bigquery-mlops) · [3. Unified 7-stage problem-first index of all 35 workflows & 9 pipelines](#3-unified-7-stage-problem-first-index-of-all-35-workflows--9-pipelines)
 
 Real-world data science problems on BigQuery rarely stop at a single SQL namespace. A production system often extracts features from unstructured text or PDFs with **[`bigquery-ai`](../../bigquery-ai/SKILL.md)**, joins them point-in-time and trains an interpretable or high-throughput model with **[`bigquery-ml`](../../bigquery-ml/SKILL.md)**, and schedules drift detection, evaluation, and retraining with **[`bigquery-mlops`](../../bigquery-mlops/SKILL.md)**.
 
@@ -63,6 +63,7 @@ flowchart TD
   2. **High-Throughput Student Training (`bigquery-ml`)**: Train a deterministic `LOGISTIC_REG` or `BOOSTED_TREE_CLASSIFIER` (with `TRANSFORM(ML.TF_IDF(...) OVER(), ML.STANDARD_SCALER(...) OVER())` or `AI.EMBED` features) on the teacher-labeled cohort, then run `ML.PREDICT` across the full 100M-row table at fraction-of-a-cent slot cost.
   3. **Model-Free Parity Audit (`bigquery-mlops`)**: Materialize a holdout comparison table and score both teacher and student against a human-verified gold set using `ML.METRICS` ([`monitoring-drift-and-evaluation.md`](../../bigquery-mlops/reference/monitoring-drift-and-evaluation.md)).
 - **Worked Ground-Truth References**: [`tabular_prediction.md`](../../bigquery-ai/narrative/tabular_prediction.md) (`bigquery-ai/workflows/tabular_prediction/`) and [`embeddings_classification.md`](../../bigquery-ml/narrative/embeddings_classification.md).
+- **2-Stage Rare-Event Cascade**: For ultra-rare fraud (`< 1%` positives) at multi-million-row scale, clear ~`99%` of volume with a fast trained Stage-1 `bigquery-ml` filter (`BOOSTED_TREE_CLASSIFIER` or imported `ONNX`) and route only the `Top 1%` grey zone to `AI.PREDICT` (`TabFM 1.1`, stratified context + inline SQL Bayes prior-odds recalibration) as a Stage-2 re-ranker at ~`100x` lower token cost — see [`rare_fraud_detection.md`](../../bigquery-ai/narrative/rare_fraud_detection.md) and [`anomaly_fraud_detection.md`](../../bigquery-ml/narrative/anomaly_fraud_detection.md).
 
 ### Playbook 3 — Quantitative Model / Causal Attribution → Generative Executive Brief
 - **Skills**: [`bigquery-ml`](../../bigquery-ml/SKILL.md) + [`bigquery-ai`](../../bigquery-ai/SKILL.md)
@@ -94,7 +95,7 @@ flowchart TD
 
 ---
 
-## 3. Unified 7-stage problem-first index of all 34 workflows & 9 pipelines
+## 3. Unified 7-stage problem-first index of all 35 workflows & 9 pipelines
 
 Use this master index to find every end-to-end workflow and orchestration pipeline across **both** `bigquery-ml/` and `bigquery-ai/` by the data science stage you are solving:
 
@@ -118,6 +119,7 @@ Use this master index to find every end-to-end workflow and orchestration pipeli
 | **3. Supervised, Unsupervised & Time-Series ML** | Lag/lead feature-engineered regression forecasting vs `ARIMA_PLUS` | `bigquery-ml` | `LINEAR_REG`, `BOOSTED_TREE_REGRESSOR`, `ML.PREDICT` | [`regression_based_forecasting.md`](../../bigquery-ml/narrative/regression_based_forecasting.md) | `bigquery-ml/workflows/regression_based_forecasting/` |
 | **3. Supervised, Unsupervised & Time-Series ML** | Bottom-up `hierarchical_time_series_cols` vs top-down forecasting | `bigquery-ml` | `ARIMA_PLUS`, `ML.FORECAST`, `ML.EVALUATE` | [`hierarchical_forecasting.md`](../../bigquery-ml/narrative/hierarchical_forecasting.md) | `bigquery-ml/workflows/hierarchical_forecasting/` |
 | **4. Foundation AI, Search & Multimodal** | Zero-shot TabFM tabular regression/classification vs trained BQML | `bigquery-ai` + `bigquery-ml` | `AI.PREDICT`, `AI.EVALUATE`, `AI.KEY_DRIVERS`, `AI.GENERATE` | [`tabular_prediction.md`](../../bigquery-ai/narrative/tabular_prediction.md) | `bigquery-ai/workflows/tabular_prediction/` |
+| **4. Foundation AI, Search & Multimodal** | Rare-event fraud scoring, Bayes prior-odds recalibration & `n_ensembles` cost sweep | `bigquery-ai` + `bigquery-ml` | `AI.PREDICT`, `AI.EVALUATE`, `AI.KEY_DRIVERS`, `ML.METRICS` | [`rare_fraud_detection.md`](../../bigquery-ai/narrative/rare_fraud_detection.md) | `bigquery-ai/workflows/rare_fraud_detection/` |
 | **4. Foundation AI, Search & Multimodal** | Zero-shot forecasting, anomaly detection, evaluation & segment drivers | `bigquery-ai` | `AI.FORECAST`, `AI.DETECT_ANOMALIES`, `AI.EVALUATE`, `AI.KEY_DRIVERS` | [`time_series_intelligence.md`](../../bigquery-ai/narrative/time_series_intelligence.md) | `bigquery-ai/workflows/time_series_intelligence/` |
 | **4. Foundation AI, Search & Multimodal** | Embeddings as features for hierarchical product classification | `bigquery-ml` + `bigquery-ai` | `AI.EMBED`, `BOOSTED_TREE_CLASSIFIER`, `VECTOR_SEARCH` | [`embeddings_classification.md`](../../bigquery-ml/narrative/embeddings_classification.md) | `bigquery-ml/workflows/embeddings_classification/` |
 | **4. Foundation AI, Search & Multimodal** | Semantic search three ways: manual, autonomous `AI.SEARCH`, and hybrid | `bigquery-ai` | `AI.EMBED`, `VECTOR_SEARCH`, `AI.SEARCH` | [`semantic_search.md`](../../bigquery-ai/narrative/semantic_search.md) | `bigquery-ai/workflows/semantic_search/` |

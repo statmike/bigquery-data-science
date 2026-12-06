@@ -68,7 +68,7 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     assert by_name["bigquery-ml"]["syntax_count"] == 93
     assert by_name["bigquery-ml"]["narrative_count"] == 62
     assert by_name["bigquery-ai"]["syntax_count"] == 47
-    assert by_name["bigquery-ai"]["narrative_count"] == 48
+    assert by_name["bigquery-ai"]["narrative_count"] == 49
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
     assert by_name["bigquery-mlops"]["reference_count"] == 5
     assert by_name["bigquery-mlops"]["syntax_count"] == 0
@@ -1547,4 +1547,124 @@ def test_review_sql_tabfm_model_and_n_ensembles_guardrails() -> None:
     assert any(
         finding.rule == "DEPRECATED_MODEL_ENDPOINT" and finding.severity == "ERROR"
         for finding in bogus_tabfm.findings
+    )
+
+
+def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None:
+    general_fraud = triage_task("detect rare-event credit card fraud with extreme class imbalance")
+    assert "Rare-Event Fraud" in general_fraud.category
+    assert general_fraud.recommended_skill == "bigquery-data-science"
+    assert set(general_fraud.recommended_skills) >= {
+        "bigquery-data-science",
+        "bigquery-ai",
+        "bigquery-ml",
+        "bigquery-mlops",
+    }
+    general_text = general_fraud.format_text()
+    for expected_token in (
+        "rare_fraud_detection",
+        "anomaly_fraud_detection",
+        "AI.PREDICT",
+        "AI.EVALUATE",
+        "BOOSTED_TREE_CLASSIFIER",
+        "ML.METRICS",
+        "logit(p_adj)",
+    ):
+        assert expected_token in general_text
+
+    ai_prior_shift = triage_task(
+        "recalibrate AI.PREDICT probabilities under Bayes prior-odds shift for rare fraud"
+    )
+    assert "Rare-Event Fraud" in ai_prior_shift.category
+    assert ai_prior_shift.recommended_skill == "bigquery-ai"
+    assert set(ai_prior_shift.recommended_skills) >= {"bigquery-ai", "bigquery-ml"}
+
+    ml_fraud = triage_task(
+        "compare PCA ML.DETECT_ANOMALIES and BOOSTED_TREE_CLASSIFIER for imbalanced fraud"
+    )
+    assert "Rare-Event Fraud" in ml_fraud.category
+    assert ml_fraud.recommended_skill == "bigquery-ml"
+    assert set(ml_fraud.recommended_skills) >= {"bigquery-ml", "bigquery-ai"}
+
+    head_to_head = triage_task(
+        "compare TabFM AI.PREDICT vs BOOSTED_TREE_CLASSIFIER for rare-event fraud "
+        "with ML.METRICS under concept drift"
+    )
+    assert "Rare-Event Fraud" in head_to_head.category
+    assert head_to_head.recommended_skill == "bigquery-data-science"
+
+    claims_fraud = triage_task("log-odds prior shift recalibration for insurance claims fraud")
+    assert "Rare-Event Fraud" in claims_fraud.category
+    claims_media = triage_task("claims adjustment for auto insurance damage images")
+    assert "Unstructured Media" in claims_media.category
+
+    custom_skills = tmp_path / "skills"
+    ai_narrative_dir = custom_skills / "bigquery-ai" / "narrative"
+    ml_narrative_dir = custom_skills / "bigquery-ml" / "narrative"
+    ai_narrative_dir.mkdir(parents=True)
+    ml_narrative_dir.mkdir(parents=True)
+    (ai_narrative_dir / "rare_fraud_detection.md").write_text(
+        "# Rare-Event Fraud Detection\n\n"
+        "Stratified context with `AI.PREDICT`, `AI.EVALUATE`, and Bayes "
+        "prior-odds recalibration.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "anomaly_fraud_detection.md").write_text(
+        "# Anomaly / Fraud Detection\n\n"
+        "`PCA`, `AUTOENCODER`, `ML.DETECT_ANOMALIES`, and `BOOSTED_TREE_CLASSIFIER`.\n",
+        encoding="utf-8",
+    )
+
+    for alias in (
+        "rare_fraud_detection",
+        "rare_fraud",
+        "rare_event_fraud",
+        "prior_shift",
+        "prior_odds",
+        "bayes_recalibration",
+        "class_imbalance",
+    ):
+        walkthrough = get_walkthrough(alias, skills_dir=custom_skills)
+        assert walkthrough["found"] is True, f"Expected alias {alias} to resolve"
+        assert walkthrough["path"] == "bigquery-ai/narrative/rare_fraud_detection.md"
+
+    ml_walkthrough = get_walkthrough("anomaly_fraud", skills_dir=custom_skills)
+    assert ml_walkthrough["found"] is True
+    assert ml_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    search_hits = search_catalog(
+        "prior-odds recalibration Bayes AI.PREDICT",
+        skill_filter="bigquery-ai",
+        lens_filter="narrative",
+        limit=5,
+        skills_dir=custom_skills,
+    )
+    assert any(
+        hit.file_path == "bigquery-ai/narrative/rare_fraud_detection.md" for hit in search_hits
+    )
+
+
+def test_live_rare_fraud_detection_walkthrough_and_search() -> None:
+    for topic in ("rare_fraud_detection", "rare_fraud", "prior_shift", "prior_odds"):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ai"
+        assert walkthrough["path"] == "bigquery-ai/narrative/rare_fraud_detection.md"
+        content = str(walkthrough["content"])
+        assert "AI.PREDICT" in content
+        assert "AI.EVALUATE" in content
+
+    ml_walkthrough = get_walkthrough("anomaly_fraud")
+    assert ml_walkthrough["found"] is True
+    assert ml_walkthrough["skill"] == "bigquery-ml"
+    assert ml_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    search_hits = search_catalog(
+        "rare fraud Bayes AI.PREDICT",
+        skill_filter="bigquery-ai",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ai/narrative/rare_fraud_detection.md" for hit in search_hits
     )

@@ -313,6 +313,95 @@ _CAUSAL_KEYWORDS: tuple[str, ...] = (
     "propensity",
 )
 
+_RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
+    "fraud",
+    "fraudulent",
+    "rare_fraud_detection",
+    "anomaly_fraud_detection",
+    "account takeover",
+    "chargeback",
+    "chargebacks",
+    "rare event",
+    "rare-event",
+    "rare events",
+    "rare-events",
+    "class imbalance",
+    "extreme imbalance",
+    "severe imbalance",
+    "imbalanced",
+    "imbalance",
+    "minority class",
+    "ultra-rare",
+    "ultra rare",
+    "downsampled",
+    "downsampling",
+    "oversampled",
+    "oversampling",
+    "stratified context",
+    "auto_class_weights",
+    "prior shift",
+    "prior-shift",
+    "prior odds",
+    "prior-odds",
+    "base rate shift",
+    "base-rate shift",
+    "bayes recalibration",
+    "bayes adjustment",
+    "probability recalibration",
+    "probability calibration",
+    "recalibration",
+    "recalibrate",
+    "calibration",
+    "brier",
+    "pr-auc",
+    "pr auc",
+    "precision-recall",
+    "precision recall",
+    "log-odds",
+    "log odds",
+    "logit",
+)
+
+_RARE_EVENT_AI_SIGNALS: tuple[str, ...] = (
+    "ai.predict",
+    "ai.evaluate",
+    "ai.key_drivers",
+    "tabfm",
+    "n_ensembles",
+    "rare_fraud_detection",
+    "stratified context",
+    "prior shift",
+    "prior-shift",
+    "prior odds",
+    "prior-odds",
+    "base rate shift",
+    "base-rate shift",
+    "bayes",
+    "recalibration",
+    "recalibrate",
+    "logit",
+    "log-odds",
+    "log odds",
+    "zero-training",
+    "zero training",
+)
+
+_RARE_EVENT_ML_SIGNALS: tuple[str, ...] = (
+    "anomaly_fraud_detection",
+    "ml.detect_anomalies",
+    "boosted_tree",
+    "boosted_tree_classifier",
+    "xgboost",
+    "logistic_reg",
+    "auto_class_weights",
+    "pca",
+    "autoencoder",
+    "create model",
+    "unsupervised",
+    "contamination",
+    "onnx",
+)
+
 _DRIVER_KEYWORDS: tuple[str, ...] = (
     "driver",
     "drivers",
@@ -1064,6 +1153,99 @@ def _matches_any(text: str, keywords: Sequence[str]) -> bool:
     )
 
 
+def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
+    """Build a triage result for rare-event fraud and imbalanced classification."""
+    has_ai_signal = _matches_any(text, _RARE_EVENT_AI_SIGNALS)
+    has_ml_signal = _matches_any(text, _RARE_EVENT_ML_SIGNALS)
+    if has_ai_signal and not has_ml_signal:
+        primary_skill = "bigquery-ai"
+        collaborating_skills = ["bigquery-ai", "bigquery-ml", "bigquery-mlops"]
+    elif has_ml_signal and not has_ai_signal:
+        primary_skill = "bigquery-ml"
+        collaborating_skills = ["bigquery-ml", "bigquery-ai", "bigquery-mlops"]
+    else:
+        primary_skill = "bigquery-data-science"
+        collaborating_skills = [
+            "bigquery-data-science",
+            "bigquery-ai",
+            "bigquery-ml",
+            "bigquery-mlops",
+        ]
+
+    return TriageResult(
+        query=query,
+        category=(
+            "Rare-Event Fraud, Extreme Class Imbalance & Prior-Odds Recalibration "
+            "(`bigquery-ai` vs `bigquery-ml`)"
+        ),
+        recommended_skill=primary_skill,
+        recommended_skills=collaborating_skills,
+        primary_options=[
+            (
+                "Zero-training TabFM workflow (`bigquery-ai` `rare_fraud_detection`): "
+                "stratified `50/50` or all-positives context (`<= 80,000` rows, `<= 128` "
+                "features) + `AI.PREDICT` (`model => 'TabFM 1.1'`, `n_ensembles => 1..32`) "
+                "+ `AI.EVALUATE` + inline SQL Bayes prior-odds recalibration "
+                "(`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`) + "
+                "`AI.KEY_DRIVERS` on balanced alert slices"
+            ),
+            (
+                "Trained supervised & unsupervised models (`bigquery-ml` "
+                "`anomaly_fraud_detection`): `BOOSTED_TREE_CLASSIFIER` "
+                "(`auto_class_weights = TRUE`, `xgboost_version = '2.1'`), `LOGISTIC_REG`, "
+                "imported `ONNX` models, or label-free `PCA` (fixed "
+                "`num_principal_components`) / `AUTOENCODER` + `ML.DETECT_ANOMALIES`"
+            ),
+            (
+                "Model-free evaluation & two-stage production cascade (`bigquery-mlops` / "
+                "`bigquery-ml`): materialize predictions once and score `PR-AUC`, `Recall`, "
+                "and `Brier` with `ML.METRICS` after prior-odds recalibration; pair a fast "
+                "Stage-1 `bigquery-ml` filter with a Stage-2 `AI.PREDICT` grey-zone re-ranker"
+            ),
+        ],
+        head_to_head=(
+            "On extreme class imbalance (`< 0.1%` positives), naive uniform sampling starves "
+            "`AI.PREDICT` of positives and raw probabilities reflect the downsampled context "
+            "rate `pi_ctx` rather than the live population rate `pi_pop`. Rank-only top-K "
+            "slicing is monotonic under prior shift, but fixed probability thresholds, "
+            "expected-loss cutoffs, Brier monitoring, and multi-model blending require exact "
+            "inline SQL Bayes prior-odds recalibration (`logit(p_adj) = logit(p_raw) - "
+            "logit(pi_ctx) + logit(pi_pop)`). Use `bigquery-ai` `AI.PREDICT` (`TabFM 1.1`, "
+            "with heavy-tail `LN(1.0 + GREATEST(CAST(col AS FLOAT64), 0.0))` conditioning) "
+            "for fast zero-training baselines and Stage-2 grey-zone re-ranking; use "
+            "`bigquery-ml` `BOOSTED_TREE_CLASSIFIER` (`auto_class_weights = TRUE`) when "
+            "scoring full high-volume streams (`> 80,000` training rows, `> 128` features, "
+            "or an exportable artifact), or `PCA`/`AUTOENCODER` + `ML.DETECT_ANOMALIES` when "
+            "ground-truth labels do not yet exist (supervised `BOOSTED_TREE` roughly triples "
+            "recall over unsupervised reconstruction on labeled fraud)."
+        ),
+        prerequisites=(
+            "Neither `AI.PREDICT` / `AI.EVALUATE` / `AI.KEY_DRIVERS` nor "
+            "`BOOSTED_TREE_CLASSIFIER` / `PCA` / `AUTOENCODER` / `ML.DETECT_ANOMALIES` / "
+            "`ML.METRICS` require a Cloud Resource Connection or Enterprise reservation. "
+            "`AI.PREDICT` (`TabFM 1.1`) has active token-based pricing (`$0.05/1M` input, "
+            "`$0.20/1M` output, scaling linearly with `n_ensembles` in `gen_ai_stats`), so "
+            "materialize predictions once and score with `ML.METRICS`."
+        ),
+        next_steps=[
+            (
+                "Read walkthroughs `skills/bigquery-ai/narrative/rare_fraud_detection.md` "
+                "and `skills/bigquery-ml/narrative/anomaly_fraud_detection.md`"
+            ),
+            (
+                "Inspect `skills/bigquery-ai/reference/predictive-ai.md`, "
+                "`skills/bigquery-data-science/reference/cross-skill-playbooks.md`, and "
+                "`skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup AI.PREDICT`, "
+                "`bigquery-data-science lookup BOOSTED_TREE_CLASSIFIER`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
 def triage_task(
     query: str,
     skills_dir: Path | None = None,
@@ -1255,6 +1437,9 @@ def triage_task(
                 ),
             ],
         )
+
+    if _matches_any(text, _RARE_EVENT_FRAUD_KEYWORDS):
+        return _triage_rare_event_fraud(query, text)
 
     if _matches_any(text, _DRIVER_KEYWORDS):
         return TriageResult(
@@ -1620,6 +1805,16 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "semantic_ranker": "ai_rank",
         "enterprise_search": "enterprise_search_rerank",
         "ai_index": "ai_search",
+        "rare_fraud": "rare_fraud_detection",
+        "rare_event_fraud": "rare_fraud_detection",
+        "prior_shift": "rare_fraud_detection",
+        "prior_odds": "rare_fraud_detection",
+        "prior_odds_recalibration": "rare_fraud_detection",
+        "bayes_recalibration": "rare_fraud_detection",
+        "probability_recalibration": "rare_fraud_detection",
+        "class_imbalance": "rare_fraud_detection",
+        "imbalanced_classification": "rare_fraud_detection",
+        "anomaly_fraud": "anomaly_fraud_detection",
     }
 )
 

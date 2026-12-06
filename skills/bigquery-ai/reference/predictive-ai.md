@@ -49,6 +49,12 @@ Zero-training prediction from two pre-trained foundation models: **TimesFM** for
 - **The documentation has a bug here:** the reference page says passthrough columns come from the *training* table. Observed behavior returns the *prediction* rows. Trust the behavior.
 - **Active token billing (`2026-11-17`) scales linearly with `n_ensembles`:** TabFM token billing (`$0.05 / 1M` input, `$0.20 / 1M` output) is **active** and logged in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'` / `'TabFM-1.0'`. On TabFM 1.1, `n_ensembles` defaults to **`4`** and scales both input and output tokens linearly across `[1, 32]` (`1x` at `1`, `4x` default, `8x` at `8` — e.g., `278` train × `7` cols + `64` predict × `6` feature cols = `2,330` single-pass input tokens → `9,320` input / `256` output tokens at default `4`), giving a direct cost-vs-accuracy lever. Training-relation size drives cost on *every* call, since there is no reusable fitted model.
 - **BigFrames (`bigframes 2.51.0`) lags SQL on TabFM `model` and `n_ensembles`:** `bigframes.bigquery.ai.predict()` only exposes `label_col`, and `bigframes.bigquery.ai.evaluate()` only forwards `label_col` in TabFM mode (neither forwards `model` nor exposes `n_ensembles` for TabFM). Use `%%bigquery` or `session.read_gbq_query()` when setting `model` or `n_ensembles`.
+- **Rare-Event Sampling & Bayes Prior-Odds Recalibration (see [`narrative/rare_fraud_detection.md`](../narrative/rare_fraud_detection.md)):** Under extreme class imbalance (`< 1%` positives), naive uniform sampling starves TabFM's `<= 80,000`-row context of positive examples, whereas stratified contexts (`50/50` or keep-all-positives + fill-normals) shift raw probabilities toward the sampled context prior `pi_ctx`. Ranking metrics (PR-AUC, KS, Top-K capture) are invariant, but fixed thresholds, expected-loss decisions, Brier score, and multi-model blending require inline SQL Bayes prior-odds recalibration (`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`):
+  ```sql
+  WITH clamped AS (SELECT GREATEST(LEAST(p_raw, 1.0 - 1e-9), 1e-9) AS p)
+  SELECT 1.0 / (1.0 + EXP(-(LN(p / (1.0 - p)) - LN(pi_ctx / (1.0 - pi_ctx)) + LN(pi_pop / (1.0 - pi_pop))))) AS p_adj
+  FROM clamped;
+  ```
 
 ### `AI.EVALUATE` across both branches
 
@@ -106,6 +112,7 @@ Full extracted notebook walkthroughs live in this skill's `narrative/` folder:
 - [`narrative/ai_evaluate.md`](../narrative/ai_evaluate.md) (source: `functions/ai_evaluate/`) — covers both branches
 - [`narrative/time_series_intelligence.md`](../narrative/time_series_intelligence.md) — the TimesFM functions composed end-to-end
 - [`narrative/tabular_prediction.md`](../narrative/tabular_prediction.md) — the TabFM functions composed end-to-end, with a head-to-head against trained BigQuery ML models
+- [`narrative/rare_fraud_detection.md`](../narrative/rare_fraud_detection.md) — rare-event fraud scoring with stratified TabFM 1.1 context, Bayes prior-odds recalibration, `LOG1P` conditioning, and live `n_ensembles` cost sweep
 
 The `bigquery-ml` skill's `narrative/arima_plus.md` has the other half of the `AI.FORECAST` vs. `ARIMA_PLUS` comparison.
 

@@ -19,7 +19,7 @@
 
 **Launch stage:** the TimesFM branch is GA, with the `TimesFM 3.0` model option in Preview. The TabFM branch is Preview per the 2026-08-31 BigQuery release note, though the reference page carries no Preview banner.
 
-**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction)
+**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate) | `setup` (Setup guide)
 

@@ -4,7 +4,7 @@
   "source_project": null,
   "narrative_sources": {},
   "generated_date": "2026-12-06",
-  "source_commit": "2d412ae",
+  "source_commit": "a5609c2",
   "reference_files": [
     "feature-store-and-temporal-joins.md",
     "governance-iam-and-finops.md",

@@ -78,6 +78,7 @@ Workflows compose multiple AI functions together for end-to-end scenarios. See [
 | [Document RAG](workflows/document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.RANK, AI.GENERATE | Chunk real PDF documents in Cloud Storage with zero DDL (`AI.CHUNK_DOCUMENT`, plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`), embed chunks (`AI.EMBED`), retrieve + rerank (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3), and answer questions with grounded context (`AI.GENERATE`) |
 | [Time Series Intelligence](workflows/time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested via `ML.METRICS`), detect anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain changes by segment (`AI.KEY_DRIVERS`), and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
 | [Zero-Shot Tabular Prediction](workflows/tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, `model` + `n_ensembles`, `80k` rows / `128` features), scored and explained — no model training |
+| [Rare-Event Fraud Detection](workflows/rare_fraud_detection/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS | Rare-event fraud scoring (`0.01%–0.025%` OOT base rate) with TabFM 1.1: stratified context sampling, inline SQL Bayes prior-odds recalibration, `LOG1P` tail conditioning, live `n_ensembles` token-cost sweep (`gen_ai_stats`), counterfactual reason codes, and 2-stage cascade guidance |
 | [Metric Diagnostics](workflows/metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.CAUSAL_EFFECT, AI.GENERATE | Explain why a metric moved between two periods, project it forward, then narrate the drivers in plain language — and stop short of calling any of it causal. A placebo test with `AI.CAUSAL_EFFECT` at six dates where nothing happened returns a significant result at one of them, which is why the diagnostic steps stay descriptive |
 | [Document Intelligence](workflows/document_intelligence/) | AI.CLASSIFY, AI.GENERATE, AI.SCORE, AI.AGG | Classify mixed documents, extract key fields, score quality, and aggregate typed summaries with `AI.AGG` (`output_schema`) |
 | [Insurance Claims Adjustment](workflows/claims_adjustment/) | AI.IF, AI.SCORE, AI.CLASSIFY, AI.GENERATE, AI.AGG | Gate claimant photo quality (`AI.SCORE` + `AI.IF`), classify and sub-classify Auto and Roof claims (`AI.CLASSIFY`), route edge cases to human review, extract type-specific damage schemas (`AI.GENERATE`), and compile adjuster dispatch queues (`AI.AGG`) |
@@ -336,7 +337,7 @@ bigquery-ai/
 │   ├── ml_annotate_image/
 │   ├── ml_transcribe/
 │   └── ... (+ legacy/variant functions)
-└── workflows/               ◄ End-to-end composed workflows (16 workflows)
+└── workflows/               ◄ End-to-end composed workflows (17 workflows)
     ├── enterprise_search_rerank/
     ├── data_enrichment/
     ├── document_rag/
@@ -346,6 +347,7 @@ bigquery-ai/
     ├── rag_pipeline/
     ├── metric_diagnostics/
     ├── tabular_prediction/
+    ├── rare_fraud_detection/
     ├── time_series_intelligence/
     ├── document_intelligence/
     ├── claims_adjustment/

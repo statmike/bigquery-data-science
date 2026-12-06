@@ -211,7 +211,7 @@ def test_convert_notebook_and_narrative_drift_detection(tmp_path: Path) -> None:
         sync_all_narratives(staged_skills, REPO_ROOT)
         results = check_all_narratives(staged_skills, REPO_ROOT)
     assert results["bigquery-ml"].checked == 62
-    assert results["bigquery-ai"].checked == 48
+    assert results["bigquery-ai"].checked == 49
     assert results["bigquery-ml"].ok
     assert results["bigquery-ai"].ok
     assert not (SKILLS_ROOT / "bigquery-ai" / "narrative" / "overview.md").exists()

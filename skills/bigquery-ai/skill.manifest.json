@@ -4,7 +4,7 @@
   "source_project": "bigquery-ai",
   "narrative_sources": {},
   "generated_date": "2026-12-06",
-  "source_commit": "2d412ae",
+  "source_commit": "a5609c2",
   "reference_files": [
     "augmented-analytics.md",
     "cloud-ai-service-models.md",
@@ -109,6 +109,7 @@
     "ml_understand_text.md",
     "multimodal_analysis.md",
     "rag_pipeline.md",
+    "rare_fraud_detection.md",
     "semantic_search.md",
     "tabular_prediction.md",
     "time_series_intelligence.md",

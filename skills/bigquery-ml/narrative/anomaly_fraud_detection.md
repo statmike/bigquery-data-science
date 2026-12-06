@@ -13,6 +13,8 @@ The real ground-truth validation the 5 existing `ML.DETECT_ANOMALIES` demos — 
 
 **Data:** [`bigquery-public-data.ml_datasets.ulb_fraud_detection`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — the classic ULB/Kaggle credit-card-fraud dataset: 284,807 transactions, 492 real fraud cases (0.17%), features `Time`, `V1`-`V28` (already PCA-anonymized by the original data providers), `Amount`.
 
+**Compare with BigQuery AI:** `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection`) — zero-training TabFM 1.1 (`AI.PREDICT`) contrast with stratified context sampling and inline SQL Bayes prior-odds recalibration.
+
 **References:** `RESOURCES.md` (Full reference) | [ML.DETECT_ANOMALIES docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-detect-anomalies) | `setup` (Setup guide)
 
 ---

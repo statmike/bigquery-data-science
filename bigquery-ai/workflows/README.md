@@ -65,6 +65,7 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 |----------|---------------|---------------|
 | [Time Series Intelligence](time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested with `ML.METRICS`), flag anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain shifts by segment, and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
 | [Zero-Shot Tabular Prediction](tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, `model` + `n_ensembles`, `80k` rows / `128` features) — no training step — scored, explained, and written up |
+| [Rare-Event Fraud Detection](rare_fraud_detection/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS | Extreme class imbalance (`0.01%–0.025%` OOT fraud) with TabFM 1.1: stratified context sampling, inline SQL Bayes prior-odds recalibration (`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`), `LOG1P` tail conditioning, live `n_ensembles` vs `gen_ai_stats` cost sweep, counterfactual reason codes, and 2-stage cascade guidance |
 | [Metric Diagnostics](metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.GENERATE | Why a metric moved between two periods, where it projects next, and a plain-language narration of both |
 
 ### Classification, scoring, and summarization
