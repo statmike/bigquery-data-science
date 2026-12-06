@@ -11,6 +11,8 @@
 --              { TABLE TRAINING_TABLE | (TRAINING_QUERY) },
 --              { TABLE PREDICTION_TABLE | (PREDICTION_QUERY) }
 --              [, label_col => 'LABEL_COL' ]
+--              [, model => 'TabFM 1.1' | 'TabFM 1.0' ]
+--              [, n_ensembles => INT64 ]
 --            )
 -- Returns: the prediction input's columns plus
 --   predicted_<label>        — regression value, or the predicted class
@@ -18,7 +20,9 @@
 --                              ARRAY<STRUCT<label STRING, prob FLOAT64>>
 -- Note: the task type follows the label column's type. STRING or BOOL runs
 --   classification; INT64, FLOAT64, NUMERIC or BIGNUMERIC runs regression.
---   label_col defaults to 'label'.
+--   label_col defaults to 'label'. model defaults to 'TabFM 1.1' (also accepts
+--   'TabFM 1.0'). n_ensembles accepts [1, 32] (default 4, TabFM 1.1 only;
+--   rejected on 'TabFM 1.0' with: Ensemble is not supported for model TabFM 1.0.).
 -- Limits (TabFM 1.1, default since 2026-11-23): up to 80,000 sampled training
 --   rows (up from 10,000), at most 128 feature columns (up from 50), and at
 --   most 10 classes. Feature and label columns must be STRING, BOOL, INT64,
@@ -298,8 +302,8 @@ LIMIT 5;
 --     output tokens = predict_rows * n_ensembles
 --   at $0.05 / 1M input tokens and $0.20 / 1M output tokens. Exact billed
 --   tokens appear per job in region-us.INFORMATION_SCHEMA.JOBS.gen_ai_stats
---   under endpoint = 'TabFM-1.1' (empirically showing n_ensembles = 4 on
---   penguins: 4x per-pass tokens).
+--   under endpoint = 'TabFM-1.1' (or 'TabFM-1.0' when pinned), scaling
+--   linearly with n_ensembles (default 4 on TabFM 1.1, 1 on TabFM 1.0).
 --
 -- AI.EVALUATE does not reuse an AI.PREDICT result: its TabFM branch takes the
 -- same two inputs and runs the same inference again, so running both over one
@@ -324,3 +328,94 @@ SELECT
   train_rows * columns_referenced + predict_rows * (columns_referenced - 1) AS input_tokens_per_pass,
   predict_rows AS output_tokens_per_pass
 FROM sizing;
+
+
+-- =============================================================================
+-- Example 7: Pinning model ('TabFM 1.0' vs 'TabFM 1.1') and tuning n_ensembles
+-- =============================================================================
+-- model defaults to 'TabFM 1.1' and also accepts 'TabFM 1.0'.
+-- n_ensembles accepts [1, 32] (default 4, TabFM 1.1 only) and scales billed
+-- tokens linearly (1x / 4x / 8x). Setting n_ensembles on 'TabFM 1.0' fails at
+-- analysis time with: Ensemble is not supported for model TabFM 1.0.
+
+-- (a) Pinned TabFM 1.0 (1x tokens, legacy speed and 50-feature / 10k-row limits)
+WITH penguins AS (
+  SELECT
+    p.*,
+    FARM_FINGERPRINT(TO_JSON_STRING(p)) AS row_id,
+    MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
+  FROM `bigquery-public-data.ml_datasets.penguins` AS p
+  WHERE body_mass_g IS NOT NULL
+),
+predictions AS (
+  SELECT *
+  FROM AI.PREDICT(
+    (SELECT * EXCEPT(row_id, split_bucket) FROM penguins WHERE split_bucket < 8),
+    (SELECT * EXCEPT(row_id, split_bucket, body_mass_g), row_id FROM penguins WHERE split_bucket >= 8),
+    label_col => 'body_mass_g',
+    model => 'TabFM 1.0')
+)
+SELECT
+  ROUND(AVG(ABS(pr.predicted_body_mass_g - h.body_mass_g)), 2) AS mae_g,
+  ROUND(SQRT(AVG(POW(pr.predicted_body_mass_g - h.body_mass_g, 2))), 2) AS rmse_g
+FROM predictions AS pr
+JOIN penguins AS h USING (row_id);
+
+-- (b) Pinned TabFM 1.1 with n_ensembles => 1 (1x tokens — lowest token cost),
+--     default n_ensembles => 4 (4x tokens), or n_ensembles => 8 (8x tokens)
+WITH penguins AS (
+  SELECT
+    p.*,
+    FARM_FINGERPRINT(TO_JSON_STRING(p)) AS row_id,
+    MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
+  FROM `bigquery-public-data.ml_datasets.penguins` AS p
+  WHERE body_mass_g IS NOT NULL
+),
+predictions AS (
+  SELECT *
+  FROM AI.PREDICT(
+    (SELECT * EXCEPT(row_id, split_bucket) FROM penguins WHERE split_bucket < 8),
+    (SELECT * EXCEPT(row_id, split_bucket, body_mass_g), row_id FROM penguins WHERE split_bucket >= 8),
+    label_col => 'body_mass_g',
+    model => 'TabFM 1.1',
+    n_ensembles => 1)  -- compare with 4 (default) or 8
+)
+SELECT
+  ROUND(AVG(ABS(pr.predicted_body_mass_g - h.body_mass_g)), 2) AS mae_g,
+  ROUND(SQRT(AVG(POW(pr.predicted_body_mass_g - h.body_mass_g, 2))), 2) AS rmse_g
+FROM predictions AS pr
+JOIN penguins AS h USING (row_id);
+
+-- (c) Unsupported combination: n_ensembles on TabFM 1.0 fails immediately at
+--     query analysis time with:
+--       Ensemble is not supported for model TabFM 1.0.
+--     Commented out so static SQL review (review-sql) stays clean.
+-- WITH penguins AS (
+--   SELECT
+--     p.*,
+--     MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
+--   FROM `bigquery-public-data.ml_datasets.penguins` AS p
+--   WHERE body_mass_g IS NOT NULL
+-- )
+-- SELECT predicted_body_mass_g
+-- FROM AI.PREDICT(
+--   (SELECT * EXCEPT(split_bucket) FROM penguins WHERE split_bucket < 8),
+--   (SELECT * EXCEPT(split_bucket, body_mass_g) FROM penguins WHERE split_bucket >= 8),
+--   label_col => 'body_mass_g',
+--   model => 'TabFM 1.0',
+--   n_ensembles => 4);
+
+-- (d) Inspect billed TabFM tokens and endpoint ('TabFM-1.0' vs 'TabFM-1.1')
+--     for recent jobs via INFORMATION_SCHEMA.JOBS.gen_ai_stats
+SELECT
+  job_id,
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS billed_input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS billed_output_tokens
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)
+  AND statement_type != 'SCRIPT'
+  AND es.endpoint LIKE 'TabFM%'
+ORDER BY creation_time DESC
+LIMIT 10;

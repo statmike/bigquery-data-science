@@ -932,6 +932,52 @@ def test_pinned_models_allows_translation_models_and_flags_retired_preview(
     assert any(pin.value == "gemini-3.1-flash-lite-preview" for pin in res.unlisted)
 
 
+def test_pinned_models_accepts_tabfm_versions_and_rejects_unlisted(
+    tmp_path: Path,
+) -> None:
+    allow_file = find_allow_file(SKILLS_ROOT)
+    assert allow_file is not None
+    allowed_ai = load_allow_list(allow_file, "bigquery-ai")
+    allowed_skills = load_allow_list(allow_file, "skills")
+    assert {"TabFM 1.0", "TabFM 1.1"} <= allowed_ai
+    assert {"TabFM 1.0", "TabFM 1.1"} <= allowed_skills
+    assert "TabFM 9.9" not in allowed_ai
+
+    raw_config = json.loads(allow_file.read_text(encoding="utf-8"))
+    allowed_by_function = raw_config.get("allowed_models", {})
+    assert allowed_by_function.get("AI.PREDICT") == ["TabFM 1.1", "TabFM 1.0"]
+    assert allowed_by_function.get("AI.EVALUATE") == [
+        "TimesFM 2.5",
+        "TimesFM 3.0",
+        "TabFM 1.1",
+        "TabFM 1.0",
+    ]
+
+    project_dir = tmp_path / "bigquery-ai"
+    project_dir.mkdir()
+    (project_dir / "valid_tabfm.sql").write_text(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0');\n"
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 4);\n",
+        encoding="utf-8",
+    )
+    valid_result = check_pinned_models(project_dir, allowed_ai)
+    assert valid_result.ok, f"Unexpected unlisted TabFM pins: {valid_result.unlisted}"
+
+    (project_dir / "invalid_tabfm.sql").write_text(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 9.9');\n"
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 2.0');\n",
+        encoding="utf-8",
+    )
+    invalid_result = check_pinned_models(project_dir, allowed_ai)
+    assert not invalid_result.ok
+    unlisted_values = {pin.value for pin in invalid_result.unlisted}
+    assert unlisted_values == {"TabFM 9.9", "TabFM 2.0"}
+
+
 def test_pinned_models_preferred_defaults_legacy_models_and_comments(
     tmp_path: Path,
 ) -> None:

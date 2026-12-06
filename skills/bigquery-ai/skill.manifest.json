@@ -3,8 +3,8 @@
   "version": "0.14.0",
   "source_project": "bigquery-ai",
   "narrative_sources": {},
-  "generated_date": "2026-12-05",
-  "source_commit": "4ae6a77",
+  "generated_date": "2026-12-06",
+  "source_commit": "2d412ae",
   "reference_files": [
     "augmented-analytics.md",
     "cloud-ai-service-models.md",

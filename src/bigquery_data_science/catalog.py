@@ -1565,11 +1565,13 @@ def triage_task(
             "Choose trained `bigquery-ml` models when you need > 128 feature columns, "
             "> 10 classes, > 80,000 sampled training rows, p-values/weights "
             "(`ML.ADVANCED_WEIGHTS`), or an exportable model artifact (`xgboost_version = '2.1'`). "
-            "Choose `AI.PREDICT` (TabFM 1.1, upgraded `2026-11-23`) for fast (`~1-2s`), "
-            "bit-identical zero-training baselines (`<= 128` features, `<= 10` classes, "
-            "`<= 80,000` sampled rows), noting token-based pricing (`$0.05/1M` input "
-            "tokens, `$0.20/1M` output tokens, `4x` ensemble in `gen_ai_stats`) is active "
-            "since `2026-11-17` — materialize `AI.PREDICT` outputs once and score them "
+            "Choose `AI.PREDICT` (`model => 'TabFM 1.1'` default, or `'TabFM 1.0'`; optional "
+            "`n_ensembles => 1..32`, default `4`, TabFM 1.1 only) for fast (`~1-2s`) "
+            "zero-training baselines (`<= 128` features, `<= 10` classes, `<= 80,000` "
+            "sampled rows), noting token-based pricing (`$0.05/1M` input tokens, "
+            "`$0.20/1M` output tokens, scaling linearly with `n_ensembles` in "
+            "`gen_ai_stats`) is active since `2026-11-17` and minor run-to-run ensemble "
+            "drift can occur — materialize `AI.PREDICT` outputs once and score them "
             "deterministically with `ML.METRICS` instead of paying twice via `AI.EVALUATE`."
         ),
         prerequisites=(
@@ -1908,6 +1910,22 @@ _EMB_UNSUPPORTED_JSON_KEY_RE = re.compile(
 
 _CHUNK_SIZE_MIN = 1
 _CHUNK_SIZE_MAX = 2000
+_TABFM_ENSEMBLES_MIN = 1
+_TABFM_ENSEMBLES_MAX = 32
+_TABFM_ENSEMBLES_DEFAULT = 4
+_TABFM_FUNCTIONS: tuple[str, ...] = ("AI.PREDICT", "AI.EVALUATE")
+_TABFM_1_0_PIN_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)\s*(?P<quote>['\"])\s*TabFM 1\.0\s*(?P=quote)",
+    re.IGNORECASE,
+)
+_N_ENSEMBLES_ARG_RE = re.compile(
+    r"\bn_ensembles\s*(?:=>|=)",
+    re.IGNORECASE,
+)
+_N_ENSEMBLES_INT_RE = re.compile(
+    r"\bn_ensembles\s*(?:=>|=)\s*([+-]?)\s*(\d+)\s*(?=,|\Z)",
+    re.IGNORECASE,
+)
 _CONNECTION_ID_ARG_RE = re.compile(r"\bconnection_id\s*(?:=>|=)", re.IGNORECASE)
 _OPTIONS_ARG_RE = re.compile(r"\boptions\s*(?:=>|=)", re.IGNORECASE)
 _RETURN_DETAILS_TRUE_RE = re.compile(r"\breturn_details\s*(?:=>|=)\s*TRUE\b", re.IGNORECASE)
@@ -2167,6 +2185,121 @@ def _top_level_call_args(masked_call_args: str) -> str:
     return "".join(out)
 
 
+def _top_level_raw_call_args(raw_call_args: str, masked_call_args: str) -> str:
+    """Mask nested parenthesized spans in raw call args using masked call args."""
+    out: list[str] = []
+    depth = 0
+    for raw_char, masked_char in zip(raw_call_args, masked_call_args, strict=True):
+        if masked_char == "(":
+            depth += 1
+            out.append("(")
+        elif masked_char == ")":
+            depth = max(0, depth - 1)
+            out.append(")")
+        elif depth > 0:
+            out.append("\n" if raw_char == "\n" else " ")
+        else:
+            out.append(raw_char)
+    return "".join(out)
+
+
+def _iter_top_level_call_arg_pairs(
+    uncommented: str,
+    masked: str,
+    function_name: str,
+) -> list[tuple[str, str]]:
+    """Return (top_raw, top_masked) argument pairs for calls to function_name."""
+    pairs: list[tuple[str, str]] = []
+    for masked_args, end_index in _iter_function_call_spans(masked, function_name):
+        args_end = end_index - 1
+        args_start = args_end - len(masked_args)
+        raw_args = uncommented[args_start:args_end]
+        pairs.append(
+            (
+                _top_level_raw_call_args(raw_args, masked_args),
+                _top_level_call_args(masked_args),
+            )
+        )
+    return pairs
+
+
+def _check_tabfm_call(
+    function_name: str,
+    top_raw_args: str,
+    top_masked_args: str,
+) -> list[ReviewFinding]:
+    """Check one AI.PREDICT or AI.EVALUATE call for invalid n_ensembles usage."""
+    call_findings: list[ReviewFinding] = []
+    if (
+        _TABFM_1_0_PIN_RE.search(top_raw_args) is not None
+        and _N_ENSEMBLES_ARG_RE.search(top_masked_args) is not None
+    ):
+        call_findings.append(
+            ReviewFinding(
+                severity="ERROR",
+                rule="TABFM_1_0_ENSEMBLES",
+                message=(
+                    f"`{function_name}` does not support `n_ensembles` with "
+                    "`model => 'TabFM 1.0'` (`Ensemble is not supported for "
+                    "model TabFM 1.0.`)."
+                ),
+                remediation=(
+                    "Remove `n_ensembles` when pinning `model => 'TabFM 1.0'`, "
+                    "or use `model => 'TabFM 1.1'` (the default) to configure "
+                    f"`n_ensembles` (`{_TABFM_ENSEMBLES_MIN}` to "
+                    f"`{_TABFM_ENSEMBLES_MAX}`, default "
+                    f"`{_TABFM_ENSEMBLES_DEFAULT}`)."
+                ),
+            )
+        )
+    ensembles_match = _N_ENSEMBLES_INT_RE.search(top_masked_args)
+    if ensembles_match is not None:
+        ensembles_value = int(f"{ensembles_match.group(1)}{ensembles_match.group(2)}")
+        if ensembles_value < _TABFM_ENSEMBLES_MIN or ensembles_value > _TABFM_ENSEMBLES_MAX:
+            call_findings.append(
+                ReviewFinding(
+                    severity="ERROR",
+                    rule="TABFM_ENSEMBLES_RANGE",
+                    message=(
+                        f"`{function_name}` `n_ensembles` must be an `INT64` between "
+                        f"{_TABFM_ENSEMBLES_MIN} and {_TABFM_ENSEMBLES_MAX} "
+                        f"(got {ensembles_value})."
+                    ),
+                    remediation=(
+                        f"Set `n_ensembles` to an `INT64` between "
+                        f"`{_TABFM_ENSEMBLES_MIN}` and `{_TABFM_ENSEMBLES_MAX}` "
+                        f"(default `{_TABFM_ENSEMBLES_DEFAULT}`, supported on "
+                        "`'TabFM 1.1'` only)."
+                    ),
+                )
+            )
+    return call_findings
+
+
+def _review_tabfm_calls(
+    uncommented: str,
+    masked: str,
+    detected_symbols: Sequence[str],
+) -> list[ReviewFinding]:
+    """Return TabFM n_ensembles findings for AI.PREDICT and AI.EVALUATE calls."""
+    findings: list[ReviewFinding] = []
+    seen_rules: set[str] = set()
+    call_entries = [
+        (function_name, top_raw_args, top_masked_args)
+        for function_name in _TABFM_FUNCTIONS
+        if function_name in detected_symbols
+        for top_raw_args, top_masked_args in _iter_top_level_call_arg_pairs(
+            uncommented, masked, function_name
+        )
+    ]
+    for function_name, top_raw_args, top_masked_args in call_entries:
+        for finding in _check_tabfm_call(function_name, top_raw_args, top_masked_args):
+            if finding.rule not in seen_rules:
+                seen_rules.add(finding.rule)
+                findings.append(finding)
+    return findings
+
+
 def review_sql(
     sql: str,
     skills_dir: Path | None = None,
@@ -2295,7 +2428,7 @@ def review_sql(
                     "`'gemini-3.5-flash-lite'`, `'gemini-embedding-2'`, "
                     "`'gemini-embedding-001'`, `'text-embedding-005'`, "
                     "`'embeddinggemma-300m'`, `'TimesFM 2.5'`, `'TimesFM 3.0'`, "
-                    "`'nmt'`, or `'translation-llm'`."
+                    "`'TabFM 1.1'`, `'TabFM 1.0'`, `'nmt'`, or `'translation-llm'`."
                 )
             findings.append(
                 ReviewFinding(
@@ -2877,21 +3010,25 @@ def review_sql(
             )
         )
 
+    findings.extend(_review_tabfm_calls(uncommented, masked, detected))
+
     if "AI.PREDICT" in detected:
         findings.append(
             ReviewFinding(
                 severity="INFO",
                 rule="AI_PREDICT_RESERVATION_REMINDER",
                 message=(
-                    "`AI.PREDICT` (TabFM 1.1, Preview) has active token-based pricing "
-                    "effective 2026-11-17 ($0.05/1M input tokens, $0.20/1M output "
-                    "tokens; 4x ensemble in `gen_ai_stats`) with limits of 80,000 "
-                    "sampled training rows, 128 feature columns, and 10 classes."
+                    "`AI.PREDICT` (TabFM 1.1 default, Preview) has active token-based "
+                    "pricing effective 2026-11-17 ($0.05/1M input tokens, $0.20/1M "
+                    "output tokens; scales linearly with `n_ensembles` in `gen_ai_stats`, "
+                    f"default {_TABFM_ENSEMBLES_DEFAULT}) with limits of 80,000 sampled "
+                    "training rows, 128 feature columns, and 10 classes."
                 ),
                 remediation=(
-                    "Materialize `AI.PREDICT` outputs once and score with `ML.METRICS` "
-                    "rather than paying twice via `AI.EVALUATE`, and size training rows "
-                    "for active token billing."
+                    "Pin `model => 'TabFM 1.1'` (or `'TabFM 1.0'`), tune `n_ensembles` "
+                    f"({_TABFM_ENSEMBLES_MIN}–{_TABFM_ENSEMBLES_MAX} on TabFM 1.1) for "
+                    "cost vs accuracy, and materialize `AI.PREDICT` outputs once to "
+                    "score with `ML.METRICS` rather than paying twice via `AI.EVALUATE`."
                 ),
             )
         )

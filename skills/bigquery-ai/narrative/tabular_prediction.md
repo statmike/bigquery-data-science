@@ -16,7 +16,7 @@ Predict on a tabular dataset with **no model training**. BigQuery's Tabular Foun
 - Regression and classification from one function, distinguished only by the label column's type
 - `predicted_<label>_probs` — the per-class probabilities that come back with a classification
 - Framing "where is my model weak?" as a contribution-analysis question without making it circular
-- Repeatability and materialization: TabFM 1.1 produces bit-identical results across repeated runs, and Step 4 checks for drift while showing why materializing once still avoids double token billing and future silent model upgrades
+- Repeatability and materialization: TabFM 1.1 supports `model => 'TabFM 1.1'` pinning and `n_ensembles` in `[1, 32]`, and Step 4 checks for run-to-run drift while showing why materializing once avoids both minor ensemble jitter and paying TabFM token billing twice
 - An honest head-to-head against trained BigQuery ML models on the identical rows
 
 **Functions used:** `functions/ai_predict` (`AI.PREDICT`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`) | `functions/ai_generate` (`AI.GENERATE`)
@@ -105,7 +105,7 @@ print(f'Connection {CONNECTION_ID} ready (SA: {sa})')
 
 TabFM is *in-context*: the training data is an argument to the query, not a stored artifact. There is no model object to create, so the only preparation this workflow needs is a clean train/test split.
 
-`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). TabFM 1.1 is bit-identical across repeated uncached runs on the same split, and Step 4 checks for any drift while showing why materializing once still avoids paying TabFM token billing twice and insulates downstream queries from future silent model upgrades. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
+`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). TabFM 1.1 is much tighter than TabFM 1.0 (`model => 'TabFM 1.1'` pins the version explicitly), though small run-to-run ensemble drift can still occur — Step 4 checks for drift on this run while showing why materializing once avoids both jitter and paying TabFM token billing twice. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
 
 `AI.PREDICT` accepts `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, and `BIGNUMERIC` columns only — no `DATE`, `TIMESTAMP`, `JSON`, `GEOGRAPHY`, `ARRAY`, or `STRUCT`. All seven penguin columns qualify as-is, so nothing needs casting or extracting here.
 
@@ -143,13 +143,13 @@ client.query(f"""
 ---
 ## Step 2 — Predict a numeric target with AI.PREDICT
 
-`AI.PREDICT` takes two relations — a **training** relation (features plus the label) and a **prediction** relation — and one named argument, `label_col`. Every column in the training relation other than the label is treated as a feature.
+`AI.PREDICT` takes two relations — a **training** relation (features plus the label) and a **prediction** relation — plus optional named arguments `label_col` (default `'label'`), `model` (`'TabFM 1.1'` default or `'TabFM 1.0'`), and `n_ensembles` (`[1, 32]`, default `4`, TabFM 1.1 only). Every column in the training relation other than the label is treated as a feature.
 
 The label column is allowed to be present in the prediction relation too. TabFM excludes it from the features and passes it straight through to the output, which is what lets us compute residuals below without inventing a join key.
 
 Because `body_mass_g` is `FLOAT64`, this is a regression. The output is every column of the prediction relation plus one new column, `predicted_body_mass_g`. Task selection is type-driven and implicit: there is no `task_type` argument, so a categorical label stored as `INT64` would silently be regressed. Cast that kind of label to `STRING` first.
 
-> **TabFM 1.1 scale, speed & active billing (`2026-11-23`).** TabFM 1.1 expands the in-context limits to **`80,000` sampled training rows** (up from the old `10,000`-row OOM ceiling), **`128` feature columns** (up from `50`), and `10` classes, while cutting interactive latency up to **50×** (`~1–2 seconds` per call vs `30–95 seconds` on TabFM 1.0). Token-based billing (`$0.05` / 1M input, `$0.20` / 1M output) has been active since `2026-11-17` and is logged per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'`.
+> **TabFM 1.1 scale, speed & active billing (`2026-11-23`).** TabFM 1.1 expands the in-context limits to **`80,000` sampled training rows** (up from the old `10,000`-row OOM ceiling), **`128` feature columns** (up from `50`), and `10` classes, while cutting interactive latency up to **50×** (`~1–2 seconds` per call vs `30–95 seconds` on TabFM 1.0). Token-based billing (`$0.05` / 1M input, `$0.20` / 1M output) has been active since `2026-11-17`, scales linearly with `n_ensembles` (`[1, 32]`, default `4`, TabFM 1.1 only), and is logged per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'` (or `'TabFM-1.0'`).
 
 ```python
 query = f"""
@@ -211,7 +211,7 @@ client.query(f"""
 ---
 ## Step 4 — Score both predictions with AI.EVALUATE
 
-`AI.EVALUATE` has two mutually exclusive syntaxes. The forecasting form, used in `workflows/time_series_intelligence` (Time Series Intelligence), takes `data_col` and `timestamp_col` and scores a TimesFM forecast against actuals. The TabFM form takes the *same two relations you gave `AI.PREDICT`* plus `label_col`, re-runs the prediction internally, and returns one row of metrics chosen by the label's type:
+`AI.EVALUATE` has two mutually exclusive syntaxes. The forecasting form, used in `workflows/time_series_intelligence` (Time Series Intelligence), takes `data_col` and `timestamp_col` and scores a TimesFM forecast against actuals. The TabFM form takes the *same two relations you gave `AI.PREDICT`* plus `label_col` (and optional `model` and `n_ensembles`), re-runs the prediction internally, and returns one row of metrics chosen by the label's type:
 
 | Label type | Metrics returned |
 |---|---|
@@ -221,7 +221,7 @@ client.query(f"""
 
 Two things worth noticing. The regression names are **identical to `ML.EVALUATE`'s**, so the head-to-head at the end of this notebook lines up column for column — the metric *names* match, even though the evaluation samples do not. And the classification branch is thin: **no** `log_loss`, **no** `roc_auc`, **no** confusion matrix, and — unlike the forecasting branch — **no** `ai_evaluate_status` column at all. Four numbers, and threshold tuning is not something you can do with them.
 
-`AI.EVALUATE` re-runs TabFM rather than reading the tables from Steps 2 and 3, so this cell pays TabFM token billing twice more. Whereas TabFM 1.0 showed ~1% run-to-run drift between `AI.PREDICT` and `AI.EVALUATE`, **TabFM 1.1** is dramatically more consistent (the `difference` column below checks whether any drift remains on this run). Even with TabFM 1.1's repeatability, materialize predictions once and score them with `bigquery-ml/functions/evaluation` (`ML.METRICS`) to get all six regression metrics or all four classification metrics at **zero additional TabFM token cost** and complete insulation from future silent model version upgrades.
+`AI.EVALUATE` re-runs TabFM rather than reading the tables from Steps 2 and 3, so this cell pays TabFM token billing twice more. Whereas TabFM 1.0 showed ~1% run-to-run drift between `AI.PREDICT` and `AI.EVALUATE`, **TabFM 1.1** is dramatically more consistent (the `difference` column below checks whether any drift remains on this run). Even with TabFM 1.1's tighter consistency (zero drift on this run, though minor ensemble jitter can occur across runs) and explicit `model => 'TabFM 1.1'` pinning, materialize predictions once and score them with `bigquery-ml/functions/evaluation` (`ML.METRICS`) to get all six regression metrics or all four classification metrics (plus sliced metrics or custom thresholds) at **zero additional TabFM token cost**.
 
 ```python
 reg_metrics = client.query(f"""
@@ -458,7 +458,7 @@ print(df.iloc[0]['model_card'])
 
 This notebook never ran a `CREATE MODEL`. `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`) and `bigquery-ml/models/boosted_tree_regressor` (`bigquery-ml/models/boosted_tree_regressor/`) train on the identical table, label, and row filter, and their `ML.EVALUATE` output uses the same six column names `AI.EVALUATE` returns here.
 
-**This comparison is indicative, not controlled.** The two `bigquery-ml` figures are those notebooks' stored `ML.EVALUATE` output, which scores an `AUTO_SPLIT` holdout — a different set of rows than this notebook's deterministic `FARM_FINGERPRINT` 70/30 split. Same data, same label, same feature set, different evaluation sample (and TabFM has no model version-pinning parameter across future platform upgrades). Treat the gap as a direction, not a measurement — that is why the table below prints an `evaluated_on` column next to every number.
+**This comparison is indicative, not controlled.** The two `bigquery-ml` figures are those notebooks' stored `ML.EVALUATE` output, which scores an `AUTO_SPLIT` holdout — a different set of rows than this notebook's deterministic `FARM_FINGERPRINT` 70/30 split. Same data, same label, same feature set, different evaluation sample (pin `model => 'TabFM 1.1'` when comparing TabFM runs over time). Treat the gap as a direction, not a measurement — that is why the table below prints an `evaluated_on` column next to every number.
 
 The TabFM row is read straight out of the Step 4 `AI.EVALUATE` result, so the table always reports what this run actually produced rather than a figure typed in once.
 

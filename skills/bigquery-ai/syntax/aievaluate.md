@@ -36,6 +36,8 @@ FROM AI.EVALUATE(
   { TABLE TRAINING_TABLE | (TRAINING_QUERY) },
   { TABLE PREDICTION_TABLE | (PREDICTION_QUERY) },
   label_col => 'LABEL_COL'
+  [, model => 'MODEL']
+  [, n_ensembles => N_ENSEMBLES]
 )
 ```
 
@@ -59,8 +61,10 @@ FROM AI.EVALUATE(
 | `TRAINING_TABLE` / `TRAINING_QUERY` | Table/Query | Required | -- | Labeled training data. Every column other than the label is a feature. |
 | `PREDICTION_TABLE` / `PREDICTION_QUERY` | Table/Query | Required | -- | Labeled evaluation data. Must contain all training feature columns. |
 | `label_col` | STRING | **Required** | none | Label column name. **Unlike AI.PREDICT, this has no default** -- AI.PREDICT falls back to `'label'`, AI.EVALUATE does not. A `STRING`/`BOOL` label evaluates classification; a numeric label evaluates regression. |
+| `model` | STRING | Optional | `'TabFM 1.1'` | `'TabFM 1.1'` (default) or `'TabFM 1.0'`. Pin explicitly to guard against future default changes. |
+| `n_ensembles` | INT64 | Optional | `4` | Ensemble passes in `[1, 32]`; supported on **`TabFM 1.1` only** (`'TabFM 1.0'` errors with `Ensemble is not supported for model TabFM 1.0.`). Scales `gen_ai_stats` input and output tokens linearly. |
 
-The TabFM branch accepts no `model`, `horizon`, `id_cols`, `context_window`, `data_col`, or `timestamp_col`.
+The TabFM branch accepts no `horizon`, `id_cols`, `context_window`, `data_col`, or `timestamp_col`.
 
 **Outputs -- TimesFM:**
 
@@ -101,14 +105,14 @@ The TabFM branch accepts no `model`, `horizon`, `id_cols`, `context_window`, `da
 
 > Note what is **missing** relative to `ML.EVALUATE` on a trained classification model: TabFM's `AI.EVALUATE` returns no `log_loss`, no `roc_auc`, and no confusion matrix — and it runs a fresh TabFM inference pass rather than scoring your persisted predictions. Materialize `AI.PREDICT` output once (keeping `predicted_<label>_probs`) and pass that table to model-free [`ML.METRICS`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ml/reference/model-free-functions.md#mlmetrics) to compute deterministic `precision`, `recall`, `accuracy`, and `f1_score` (or the 6 regression metrics, plus sliced `segment_by_cols` evaluations or custom-cutoff `BOOL` evaluations) at zero additional TabFM token cost; `log_loss`, `roc_auc`, and confusion matrices require a trained BQML model (`ML.EVALUATE` / `ML.CONFUSION_MATRIX` / `ML.ROC_CURVE`) or custom SQL aggregations over `predicted_<label>_probs`.
 
-**Supported models:** TimesFM 2.5 (default), TimesFM 3.0 (Preview) on the forecast branch -- univariate only; there is no `target_cols` argument. TabFM on the prediction branch, where the `model` argument is not accepted.
+**Supported models:** TimesFM 2.5 (default), TimesFM 3.0 (Preview) on the forecast branch -- univariate only; there is no `target_cols` argument. TabFM 1.1 (default) and TabFM 1.0 on the prediction branch via `model => 'TabFM 1.1'` or `'TabFM 1.0'` (`n_ensembles` in `[1, 32]`, default `4`, supported on TabFM 1.1 only).
 
-**Best practices:** For forecasting, split data into historical (for forecasting) and actual (for comparison) portions using date-based filtering, and use `id_cols` to evaluate across multiple time series. For prediction, pass AI.EVALUATE exactly the same training and holdout inputs you passed AI.PREDICT -- the pair is only meaningful if the split matches.
+**Best practices:** For forecasting, split data into historical (for forecasting) and actual (for comparison) portions using date-based filtering, and use `id_cols` to evaluate across multiple time series. For prediction, pass `AI.EVALUATE` the same training/holdout split, `model`, and `n_ensembles` you passed `AI.PREDICT` — or materialize `AI.PREDICT` once and score with `ML.METRICS` to avoid paying TabFM token billing twice.
 
-**Limitations:** **Reproducibility differs by branch.** On the **TimesFM branch**, results are not reproducible run to run, and pinning `model` does not fix it -- a minority of runs (~1 in 8, measured at 2 of 16 with `model` and `context_window` both pinned and the query cache off) return a materially different metric, a ~32% swing in `mean_absolute_error` in the measured case. The majority value is the correct one, verified by recomputing MAE from `AI.FORECAST` output; see the reproducibility note at the top of this section for the full measurement and workaround. Minimum 3 data points required on the forecast branch. Default horizon is 1,024 (unlike `AI.FORECAST`, which defaults to 10). TimesFM silently ignores data points beyond the max context (15,360 for 2.5, 2,048 for 3.0). On the **TabFM 1.1 branch**, repeated uncached runs are bit-identical, though you should still materialize `AI.PREDICT` output once and score it with [`ML.METRICS`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ml/reference/model-free-functions.md#mlmetrics) to avoid paying active TabFM token billing twice and to stay insulated from future silent model version upgrades. `AI.PREDICT`'s TabFM 1.1 caps -- **128 feature columns**, **80,000 sampled training rows**, and **10 classification categories** -- apply to the same model, though the `AI.EVALUATE` page has no Limitations section and does not restate them.
+**Limitations:** **Reproducibility differs by branch.** On the **TimesFM branch**, results are not reproducible run to run, and pinning `model` does not fix it -- a minority of runs (~1 in 8, measured at 2 of 16 with `model` and `context_window` both pinned and the query cache off) return a materially different metric, a ~32% swing in `mean_absolute_error` in the measured case. The majority value is the correct one, verified by recomputing MAE from `AI.FORECAST` output; see the reproducibility note at the top of this section for the full measurement and workaround. Minimum 3 data points required on the forecast branch. Default horizon is 1,024 (unlike `AI.FORECAST`, which defaults to 10). TimesFM silently ignores data points beyond the max context (15,360 for 2.5, 2,048 for 3.0). On the **TabFM branch**, small run-to-run ensemble drift can still occur on TabFM 1.1 (~0.06%, e.g. mean `2.4 g` on `4,121 g` at default `n_ensembles = 4`), so pin `model => 'TabFM 1.1'` and materialize `AI.PREDICT` output once before scoring with [`ML.METRICS`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ml/reference/model-free-functions.md#mlmetrics) to avoid both drift and paying active TabFM token billing twice (or when computing sliced metrics or custom thresholds). `AI.PREDICT`'s TabFM 1.1 caps -- **128 feature columns**, **80,000 sampled training rows**, **10 classification categories**, and `n_ensembles` in `[1, 32]` on TabFM 1.1 only -- apply to the same model, though the `AI.EVALUATE` page has no Limitations section and does not restate them.
 
 **Locations:** All supported BigQuery ML locations.
 
-**Provisioned throughput:** Not specified. Billed at the evaluation, inspection, and prediction rate.
+**Provisioned throughput & Pricing:** Not specified. TimesFM 2.5 bills at the BigQuery ML evaluation/prediction compute rate (TimesFM 3.0 moves to token pricing as early as `2026-12-01`). The TabFM branch incurs active TabFM token billing (`$0.05` / 1M input, `$0.20` / 1M output, scaling linearly with `n_ensembles` in `[1, 32]`, default `4`, on TabFM 1.1; logged in `gen_ai_stats` as `endpoint = 'TabFM-1.1'` / `'TabFM-1.0'`).
 
-**BigFrames API:** `bigframes.bigquery.ai.evaluate(...)` (added in `bigframes 2.51.0` for TimesFM and TabFM evaluation; `bigframes.ml.forecasting.ARIMAPlus.evaluate()` evaluates `ARIMA_PLUS`, not TimesFM).
+**BigFrames API:** `bigframes.bigquery.ai.evaluate(...)` (in `bigframes 2.51.0` for TimesFM and TabFM evaluation; `bigframes.ml.forecasting.ARIMAPlus.evaluate()` evaluates `ARIMA_PLUS`, not TimesFM). In TabFM mode (`label_col` set), the wrapper only forwards `label_col` — it does not forward `model` or expose `n_ensembles`, so use `%%bigquery` or `session.read_gbq_query()` when setting them.

@@ -57,7 +57,7 @@ flowchart TD
 
 ### Playbook 2 — Zero-Shot Foundation Teacher → Trained Student Distillation
 - **Skills**: [`bigquery-ai`](../../bigquery-ai/SKILL.md) + [`bigquery-ml`](../../bigquery-ml/SKILL.md) + [`bigquery-mlops`](../../bigquery-mlops/SKILL.md)
-- **When to use**: You have millions of unlabeled rows and zero historical training labels, or `AI.PREDICT` (TabFM) hits its `<= 50` feature / `<= 10` class / non-determinism ceiling.
+- **When to use**: You have millions of unlabeled rows and zero historical training labels, or `AI.PREDICT` (TabFM) hits its `<= 128` feature / `<= 10` class / non-determinism ceiling.
 - **Architecture**:
   1. **Zero-Shot Teacher Labeling (`bigquery-ai`)**: Sample a stratified cohort (`WHERE MOD(ABS(FARM_FINGERPRINT(id)), 100) = 0`) Inside a CTE *before* calling `AI.CLASSIFY`, `AI.IF`, or `AI.SCORE` (or run `AI.PREDICT` for a zero-training tabular baseline).
   2. **High-Throughput Student Training (`bigquery-ml`)**: Train a deterministic `LOGISTIC_REG` or `BOOSTED_TREE_CLASSIFIER` (with `TRANSFORM(ML.TF_IDF(...) OVER(), ML.STANDARD_SCALER(...) OVER())` or `AI.EMBED` features) on the teacher-labeled cohort, then run `ML.PREDICT` across the full 100M-row table at fraction-of-a-cent slot cost.

@@ -1457,3 +1457,94 @@ def test_v0140_ai_rank_embeddinggemma2_neon_ai_index_and_finops_triage() -> None
         "CREATE AI INDEX idx_ai ON `p.d.kb_ai_index` (AUTO COLUMNS);"
     )
     assert not any(f.rule == "AI_INDEX_MUTUAL_EXCLUSIVITY" for f in distinct_tables.findings)
+
+
+def test_review_sql_tabfm_model_and_n_ensembles_guardrails() -> None:
+    valid_predict_queries = (
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 1)",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 32)",
+        "SELECT * FROM AI.PREDICT(TABLE train_t, TABLE pred_t, label_col => 'y', n_ensembles => 8)",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0')",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0');\n"
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 8);",
+    )
+    for query_text in valid_predict_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True, f"Unexpected errors for {query_text}: {review_result}"
+        assert review_result.error_count == 0
+
+    valid_evaluate_queries = (
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 1)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 32)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.0')",
+    )
+    for query_text in valid_evaluate_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True
+        assert review_result.error_count == 0
+        assert review_result.findings == []
+
+    tabfm_1_0_predict = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0', n_ensembles => 4)"
+    )
+    assert tabfm_1_0_predict.ok is False
+    tabfm_1_0_finding = next(
+        finding for finding in tabfm_1_0_predict.findings if finding.rule == "TABFM_1_0_ENSEMBLES"
+    )
+    assert tabfm_1_0_finding.severity == "ERROR"
+    assert "Ensemble is not supported for model TabFM 1.0." in tabfm_1_0_finding.message
+
+    tabfm_1_0_evaluate = review_sql(
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', n_ensembles => 1, model => 'TabFM 1.0')"
+    )
+    assert tabfm_1_0_evaluate.ok is False
+    assert any(
+        finding.rule == "TABFM_1_0_ENSEMBLES" and finding.severity == "ERROR"
+        for finding in tabfm_1_0_evaluate.findings
+    )
+
+    out_of_range_queries = (
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 0)",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => -1)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 33)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 64)",
+    )
+    for query_text in out_of_range_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is False
+        assert any(
+            finding.rule == "TABFM_ENSEMBLES_RANGE" and finding.severity == "ERROR"
+            for finding in review_result.findings
+        )
+
+    both_invalid = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0', n_ensembles => 0)"
+    )
+    assert both_invalid.ok is False
+    both_rules = {finding.rule for finding in both_invalid.findings if finding.severity == "ERROR"}
+    assert {"TABFM_1_0_ENSEMBLES", "TABFM_ENSEMBLES_RANGE"} <= both_rules
+
+    bogus_tabfm = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 9.9')"
+    )
+    assert bogus_tabfm.ok is False
+    assert any(
+        finding.rule == "DEPRECATED_MODEL_ENDPOINT" and finding.severity == "ERROR"
+        for finding in bogus_tabfm.findings
+    )
