@@ -7,7 +7,7 @@
     "feature_store_workflow.md": "workflows/feature_store/feature_store.ipynb"
   },
   "generated_date": "2026-12-07",
-  "source_commit": "9ea37b2",
+  "source_commit": "0ad6e58",
   "reference_files": [
     "classification.md",
     "model-management.md",
@@ -153,9 +153,11 @@
     "linear_regression.md",
     "logistic_regression.md",
     "matrix_factorization.md",
+    "mlops_monitoring_finops.md",
     "model_monitoring.md",
     "pca.md",
     "price_elasticity_dml.md",
+    "probability_calibration.md",
     "propensity_score_matching.md",
     "random_forest_classifier.md",
     "random_forest_regressor.md",
@@ -167,6 +169,7 @@
     "sql_scripting.md",
     "survival_analysis.md",
     "synthetic_control.md",
+    "teacher_student_distillation.md",
     "text.md",
     "time_series.md",
     "transform_only.md",

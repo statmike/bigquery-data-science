@@ -4,7 +4,7 @@
   "source_project": "bigquery-ai",
   "narrative_sources": {},
   "generated_date": "2026-12-07",
-  "source_commit": "9ea37b2",
+  "source_commit": "0ad6e58",
   "reference_files": [
     "augmented-analytics.md",
     "cloud-ai-service-models.md",

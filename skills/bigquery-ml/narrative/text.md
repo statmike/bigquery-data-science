@@ -13,6 +13,8 @@ Three functions that turn tokenized text (`ARRAY<STRING>`) into ML features: `ML
 
 **Data:** [`bigquery-public-data.thelook_ecommerce.products`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets)`.name` — short, real product-name strings, already used in `workflows/embeddings_classification` (`workflows/embeddings_classification/`).
 
+**Featured in:** `workflows/teacher_student_distillation` (Teacher-to-Student Distillation) — trains a zero-token `ML.TF_IDF` + `LOGISTIC_REG` student directly inside a `TRANSFORM` clause on `AI.CLASSIFY` teacher labels.
+
 **References:** `RESOURCES.md` (Full reference) | [`ML.NGRAMS` docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ngrams) | [`ML.TF_IDF` docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-tf-idf) | [`ML.BAG_OF_WORDS` docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-bag-of-words) | `setup` (Setup guide)
 
 ---

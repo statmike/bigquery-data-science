@@ -15,7 +15,7 @@ Train a **binary classification** model with `CREATE MODEL` (model_type = `BOOST
 
 **Data:** [`bigquery-public-data.ml_datasets.census_adult_income`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — predict whether income exceeds $50K/year from census attributes. **Same data + label as `models/logistic_regression` (Logistic Regression)** — compare `roc_auc` and feature attributions directly between the two techniques.
 
-**Featured in:** `workflows/embeddings_classification` (Embeddings As Features For Hierarchical Classification) — embedding vectors passed directly as `ARRAY<FLOAT64>` feature columns to classify products into a retail hierarchy | `workflows/two_stage_fraud_cascade` (Two-Stage Rare-Event Fraud Cascade) — Stage-1 boosted-tree filter with inline SQL Bayes recalibration feeding a `TabFM 1.1` grey-zone re-ranker.
+**Featured in:** `workflows/embeddings_classification` (Embeddings As Features For Hierarchical Classification) — embedding vectors passed directly as `ARRAY<FLOAT64>` feature columns to classify products into a retail hierarchy | `workflows/two_stage_fraud_cascade` (Two-Stage Rare-Event Fraud Cascade) — Stage-1 boosted-tree filter with inline SQL Bayes recalibration feeding a `TabFM 1.1` grey-zone re-ranker | `workflows/probability_calibration` (Probability Calibration & Cost-Sensitive Thresholding) — native BigQuery ML Platt scaling, SQL reliability/ECE, and expected-dollar-loss thresholds on imbalanced fraud scores.
 
 **References:** `RESOURCES.md` (Full reference) | [CREATE MODEL (boosted tree) docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create-boosted-tree) | `setup` (Setup guide)
 

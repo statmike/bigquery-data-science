@@ -23,6 +23,8 @@ They belong together because the second one is only trustworthy after the first.
 
 **Related content:** `functions/model_monitoring` (`functions/model_monitoring/`) takes profiling forward into monitoring — `ML.VALIDATE_DATA_SKEW`, `ML.VALIDATE_DATA_DRIFT`, and the TFDV pair. Profile here, monitor there. `functions/feature_engineering` (`functions/feature_engineering/`) is the next step once you know which columns matter, and `functions/bucketizing` (`functions/bucketizing/`) is what you need before a continuous column can serve as a dimension here.
 
+**Featured in:** `workflows/mlops_monitoring_finops` (Model-Free Production Monitoring & FinOps) — pairs `ML.DESCRIBE_DATA` range checks with `ML.VALIDATE_DATA_DRIFT` to separate single-row numeric outliers from genuine covariate shift.
+
 **References:** `reference/model-free-functions.md` (Full reference) | [`ML.DESCRIBE_DATA`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-describe-data) | [`ML.CORRELATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-correlation) | `setup` (Setup guide)
 
 ---

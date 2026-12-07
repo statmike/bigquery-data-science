@@ -18,6 +18,8 @@
 
 **Featured in:** `workflows/content_analysis` (Content Analysis Pipeline) | `workflows/document_intelligence` (Document Intelligence) | `workflows/content_moderation` (Content Moderation) | `workflows/log_analysis` (Log Analysis) | `workflows/claims_adjustment` (Insurance Claims Adjustment) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
+**Cross-domain workflow:** `bigquery-ml/workflows/teacher_student_distillation` (Teacher-to-Student Distillation) — bootstraps training labels with `AI.CLASSIFY` (`gemini-3.8-flash`) and distills them into zero-token BigQuery ML `LOGISTIC_REG` students.
+
 **Multimodal:** Supports document, image, and video input via `reference/unstructured-data-infrastructure.md#objectref-and-objectrefruntime-schema-reference` (ObjectRef). Pass a STRUCT input with `ObjectRef` fields to classify documents, images, or video.
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-classify) | `setup` (Setup guide)

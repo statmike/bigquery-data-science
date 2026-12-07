@@ -11,6 +11,8 @@ Three functions that convert a continuous or string value into a discrete bucket
 
 **Data:** [`bigquery-public-data.ml_datasets.penguins`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — same dataset as `functions/scalers` (`functions/scalers/`), `functions/feature_engineering` (`functions/feature_engineering/`), and `functions/encoding` (`functions/encoding/`).
 
+**Featured in:** `workflows/mlops_monitoring_finops` (Model-Free Production Monitoring & FinOps) — uses fixed-bin `ML.BUCKETIZE` before `ML.VALIDATE_DATA_DRIFT` to neutralize single-row numeric outlier range shifts.
+
 **References:** `RESOURCES.md` (Full reference) | [`ML.BUCKETIZE` docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-bucketize) | [`ML.QUANTILE_BUCKETIZE` docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-quantile-bucketize) | [`ML.HASH_BUCKETIZE` docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-hash-bucketize) | `setup` (Setup guide)
 
 ---

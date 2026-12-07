@@ -66,7 +66,7 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     }
     assert by_name["bigquery-data-science"]["reference_count"] == 2
     assert by_name["bigquery-ml"]["syntax_count"] == 93
-    assert by_name["bigquery-ml"]["narrative_count"] == 63
+    assert by_name["bigquery-ml"]["narrative_count"] == 66
     assert by_name["bigquery-ai"]["syntax_count"] == 47
     assert by_name["bigquery-ai"]["narrative_count"] == 49
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -1936,4 +1936,320 @@ def test_live_two_stage_fraud_cascade_walkthrough_and_search() -> None:
     )
     assert any(
         hit.file_path == "bigquery-ml/narrative/two_stage_fraud_cascade.md" for hit in search_hits
+    )
+
+
+def test_wave_b_triage_and_walkthrough_aliases(tmp_path: Path) -> None:
+    # 1. probability_calibration triage routing + regression guards
+    platt_triage = triage_task(
+        "calibrate predicted probabilities with Platt scaling, Brier score, ECE, "
+        "and reliability curve in BigQuery ML"
+    )
+    assert "Probability Calibration" in platt_triage.category
+    assert platt_triage.recommended_skill == "bigquery-ml"
+    assert "bigquery-ml" in platt_triage.recommended_skills
+    platt_text = platt_triage.format_text()
+    for expected_token in (
+        "probability_calibration",
+        "anomaly_fraud_detection",
+        "rare_fraud_detection",
+        "LOGISTIC_REG",
+        "ML.ROC_CURVE",
+        "ML.METRICS",
+        "ECE",
+    ):
+        assert expected_token in platt_text
+
+    threshold_triage = triage_task(
+        "cost-sensitive decision threshold optimization for expected dollar loss and Top-K budget"
+    )
+    assert "Probability Calibration" in threshold_triage.category
+    assert threshold_triage.recommended_skill == "bigquery-ml"
+    assert "probability_calibration" in threshold_triage.format_text()
+
+    generic_cal_triage = triage_task("model calibration for a binary classifier in BigQuery")
+    assert "Probability Calibration" in generic_cal_triage.category
+    assert generic_cal_triage.recommended_skill == "bigquery-ml"
+    assert "probability_calibration" in generic_cal_triage.format_text()
+
+    # Existing rare-event/cascade/tabular triage queries must not regress
+    acw_fraud = triage_task("auto_class_weights calibration for imbalanced BOOSTED_TREE_CLASSIFIER")
+    assert "Rare-Event Fraud" in acw_fraud.category
+    assert acw_fraud.recommended_skill == "bigquery-ml"
+    assert "auto_class_weights = TRUE" in acw_fraud.format_text()
+    assert "probability_calibration" in acw_fraud.format_text()
+
+    cascade_brier = triage_task("two-stage fraud cascade with Brier score on 10M rows")
+    assert "Rare-Event Fraud" in cascade_brier.category
+    assert "two_stage_fraud_cascade" in cascade_brier.format_text()
+
+    # 2. teacher_student_distillation triage routing + regression guards
+    distill_triage = triage_task(
+        "teacher-student distillation from zero-shot AI.CLASSIFY to TF-IDF LOGISTIC_REG "
+        "and embeddinggemma-300m student models"
+    )
+    assert "Distillation" in distill_triage.category
+    assert distill_triage.recommended_skill == "bigquery-ml"
+    assert distill_triage.recommended_skills == ["bigquery-ml", "bigquery-ai"]
+    distill_text = distill_triage.format_text()
+    for expected_token in (
+        "teacher_student_distillation",
+        "AI.CLASSIFY",
+        "LOGISTIC_REG",
+        "ML.TF_IDF",
+        "embeddinggemma-300m",
+        "ML.METRICS",
+    ):
+        assert expected_token in distill_text
+
+    bootstrap_triage = triage_task(
+        "bootstrap training labels with zero-shot pseudo-labeling and audit gen_ai_stats cost"
+    )
+    assert "Distillation" in bootstrap_triage.category
+    assert bootstrap_triage.recommended_skill == "bigquery-ml"
+    assert bootstrap_triage.recommended_skills == ["bigquery-ml", "bigquery-ai"]
+    assert "teacher_student_distillation" in bootstrap_triage.format_text()
+
+    # Regression guards against overly broad distillation keywords
+    student_grades = triage_task("predict student exam scores from tabular features")
+    assert "Tabular Prediction" in student_grades.category
+    plain_classify = triage_task("classify support tickets with AI.CLASSIFY and AI.IF")
+    assert "Generative SQL" in plain_classify.category
+
+    # 3. mlops_monitoring_finops triage routing + regression guards
+    ext_mon_triage = triage_task(
+        "monitor external model inference logs in BigQuery with delayed-label evaluation "
+        "and AI.AGG drift incident triage"
+    )
+    assert "External-Model Monitoring" in ext_mon_triage.category
+    assert ext_mon_triage.recommended_skill == "bigquery-mlops"
+    assert ext_mon_triage.recommended_skills == ["bigquery-mlops", "bigquery-ml", "bigquery-ai"]
+    ext_mon_text = ext_mon_triage.format_text()
+    for expected_token in (
+        "mlops_monitoring_finops",
+        "ML.VALIDATE_DATA_DRIFT",
+        "ML.DESCRIBE_DATA",
+        "ML.BUCKETIZE",
+        "ML.METRICS",
+        "precision, recall, accuracy, and F1 via `ML.METRICS`",
+        "AI.AGG",
+        "gen_ai_stats",
+        "monitoring-drift-and-evaluation.md",
+        "governance-iam-and-finops.md",
+    ):
+        assert expected_token in ext_mon_text
+    assert "PR-AUC" not in ext_mon_text
+    assert "ROC-AUC" not in ext_mon_text
+
+    finops_audit_triage = triage_task(
+        "run a gen_ai_stats FinOps audit for BigQuery AI workflows and external models"
+    )
+    assert "External-Model Monitoring" in finops_audit_triage.category
+    assert finops_audit_triage.recommended_skill == "bigquery-mlops"
+    assert finops_audit_triage.recommended_skills == [
+        "bigquery-mlops",
+        "bigquery-ml",
+        "bigquery-ai",
+    ]
+    assert "mlops_monitoring_finops" in finops_audit_triage.format_text()
+    assert "governance-iam-and-finops.md" in finops_audit_triage.format_text()
+
+    # Governance & MLOps pipeline queries keep their routes and also surface mlops_monitoring_finops
+    gov_triage = triage_task("audit gen_ai_stats thoughts_token_count and daily GenAI token quotas")
+    assert "Enterprise Governance" in gov_triage.category
+    assert gov_triage.recommended_skill == "bigquery-mlops"
+    assert "governance-iam-and-finops.md" in gov_triage.format_text()
+    assert "mlops_monitoring_finops" in gov_triage.format_text()
+
+    drift_pipe_triage = triage_task(
+        "monitor feature drift with ML.VALIDATE_DATA_DRIFT and export ONNX"
+    )
+    assert "MLOps Pipelines" in drift_pipe_triage.category
+    assert drift_pipe_triage.recommended_skill == "bigquery-mlops"
+    assert "mlops_monitoring_finops" in drift_pipe_triage.format_text()
+
+    # Log triage stays in Generative SQL (no collision with drift/incident triage)
+    log_triage = triage_task("log triage for server error logs with AI.AGG")
+    assert "Generative SQL" in log_triage.category
+
+    # 4. Isolated walkthrough aliases and narrative search across all 3 Wave B workflows
+    custom_skills = tmp_path / "skills"
+    ml_narrative_dir = custom_skills / "bigquery-ml" / "narrative"
+    ml_narrative_dir.mkdir(parents=True)
+    (ml_narrative_dir / "probability_calibration.md").write_text(
+        "# Probability Calibration, Platt Scaling & Cost-Sensitive Thresholding\n\n"
+        "Strict 3-way split with `BOOSTED_TREE_CLASSIFIER`, `LOGISTIC_REG` Platt scaling, "
+        "`ML.ROC_CURVE`, Brier score, ECE, and reliability curves.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "teacher_student_distillation.md").write_text(
+        "# Zero-Shot Teacher to Trained Student Distillation\n\n"
+        "Bootstrap labels with `AI.CLASSIFY`, train `LOGISTIC_REG` over `ML.TF_IDF` "
+        "and `AI.EMBED` (`embeddinggemma-300m`), and audit gold parity with `ML.METRICS`.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "mlops_monitoring_finops.md").write_text(
+        "# External-Model Monitoring, Delayed Labels & GenAI FinOps Audit\n\n"
+        "Model-free `ML.VALIDATE_DATA_DRIFT`, `ML.DESCRIBE_DATA`, delayed-label "
+        "`ML.METRICS`, typed `AI.AGG` incident triage, and `gen_ai_stats` audit.\n",
+        encoding="utf-8",
+    )
+
+    for cal_alias in (
+        "probability_calibration",
+        "platt_scaling",
+        "platt-scaling",
+        "calibration",
+        "brier_score",
+        "ece",
+        "threshold_optimization",
+        "cost_sensitive",
+        "cost-sensitive",
+        "reliability_curve",
+    ):
+        wt = get_walkthrough(cal_alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {cal_alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/probability_calibration.md"
+
+    for distill_alias in (
+        "teacher_student_distillation",
+        "distillation",
+        "teacher_student",
+        "teacher-student",
+        "pseudo_labeling",
+        "bootstrap_labels",
+        "zero_shot_distillation",
+    ):
+        wt = get_walkthrough(distill_alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {distill_alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/teacher_student_distillation.md"
+
+    for mlops_alias in (
+        "mlops_monitoring_finops",
+        "external_model_monitoring",
+        "finops_audit",
+        "gen_ai_stats_audit",
+        "gen-ai-stats-audit",
+        "drift_triage",
+    ):
+        wt = get_walkthrough(mlops_alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {mlops_alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/mlops_monitoring_finops.md"
+
+    for query_text, expected_path in (
+        (
+            "Platt scaling Brier ECE reliability LOGISTIC_REG",
+            "bigquery-ml/narrative/probability_calibration.md",
+        ),
+        (
+            "teacher student distillation AI.CLASSIFY ML.TF_IDF AI.EMBED",
+            "bigquery-ml/narrative/teacher_student_distillation.md",
+        ),
+        (
+            "ML.VALIDATE_DATA_DRIFT delayed ML.METRICS AI.AGG gen_ai_stats",
+            "bigquery-ml/narrative/mlops_monitoring_finops.md",
+        ),
+    ):
+        hits = search_catalog(
+            query_text,
+            skill_filter="bigquery-ml",
+            lens_filter="narrative",
+            limit=5,
+            skills_dir=custom_skills,
+        )
+        assert any(hit.file_path == expected_path for hit in hits), (
+            f"Expected {expected_path} in search hits for {query_text!r}"
+        )
+
+
+def test_live_probability_calibration_walkthrough_and_search() -> None:
+    for topic in (
+        "probability_calibration",
+        "platt_scaling",
+        "calibration",
+        "brier_score",
+        "ece",
+        "threshold_optimization",
+        "cost_sensitive",
+        "reliability_curve",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/probability_calibration.md"
+        content = str(walkthrough["content"])
+        assert "BOOSTED_TREE_CLASSIFIER" in content
+        assert "LOGISTIC_REG" in content
+        assert "ML.PREDICT" in content
+
+    search_hits = search_catalog(
+        "probability calibration Platt scaling LOGISTIC_REG Brier",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/probability_calibration.md" for hit in search_hits
+    )
+
+
+def test_live_teacher_student_distillation_walkthrough_and_search() -> None:
+    for topic in (
+        "teacher_student_distillation",
+        "distillation",
+        "teacher_student",
+        "pseudo_labeling",
+        "bootstrap_labels",
+        "zero_shot_distillation",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/teacher_student_distillation.md"
+        content = str(walkthrough["content"])
+        assert "AI.CLASSIFY" in content
+        assert "LOGISTIC_REG" in content
+        assert "ML.TF_IDF" in content
+        assert "AI.EMBED" in content
+        assert "ML.METRICS" in content
+
+    search_hits = search_catalog(
+        "teacher student distillation AI.CLASSIFY ML.TF_IDF AI.EMBED",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/teacher_student_distillation.md"
+        for hit in search_hits
+    )
+
+
+def test_live_mlops_monitoring_finops_walkthrough_and_search() -> None:
+    for topic in (
+        "mlops_monitoring_finops",
+        "external_model_monitoring",
+        "finops_audit",
+        "gen_ai_stats_audit",
+        "drift_triage",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/mlops_monitoring_finops.md"
+        content = str(walkthrough["content"])
+        assert "ML.VALIDATE_DATA_DRIFT" in content
+        assert "ML.DESCRIBE_DATA" in content
+        assert "ML.METRICS" in content
+        assert "AI.AGG" in content
+        assert "gen_ai_stats" in content
+
+    search_hits = search_catalog(
+        "ML.VALIDATE_DATA_DRIFT ML.METRICS AI.AGG gen_ai_stats",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/mlops_monitoring_finops.md" for hit in search_hits
     )

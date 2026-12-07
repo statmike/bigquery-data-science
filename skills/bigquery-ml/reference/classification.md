@@ -52,6 +52,8 @@ Contents: [Options](#options) · [Choosing among them](#choosing-among-them) · 
   SELECT 1.0 / (1.0 + EXP(-(LN(p / (1.0 - p)) + LN(pi_pop / (1.0 - pi_pop))))) AS p_adj
   FROM clamped;
   ```
+- **Held-out native BigQuery ML Platt scaling (`LOGISTIC_REG` on logits) corrects both prior shift and tree sigmoid slope (verified live in [`narrative/probability_calibration.md`](../narrative/probability_calibration.md)):** On a strict 3-way chronological split of `ulb_fraud_detection` (`Train` `170,884` / `Cal` `56,961` / `Test` `56,962`, `75` frauds, `$7,729.26` fraud exposure, invariant `ROC-AUC = 0.9669` / `PR-AUC = 0.7456`), fitting a 1-feature `LOGISTIC_REG` (`auto_class_weights = FALSE`, `l2_reg = 0`) on held-out `Cal` logits (`logit_raw -> is_fraud`, learned slope `1.014335`, intercept `-3.363311`) cut `Brier` `-46.5%` (`0.000877 -> 0.000469`), `log_loss` `-63.8%` (`0.008797 -> 0.003186`), and `10`-bin `ECE` `25.8x` (`0.006361 -> 0.000247`) — outperforming both zero-fit Bayes prior-odds (`Brier = 0.000640`, `ECE = 0.000804`) and leaky `Train`-fit Platt (`log_loss = 0.003412`, `+7.1%` worse). Under asymmetric costs (`$15` FP review vs. transaction `Amount`), plugging uncalibrated scores into Bayes optimal thresholds lost more than zero review (`$13,153.32` global / `$7,924.03` per-tx vs. `$7,729.26` no-review), whereas Platt achieved `$4,012.45` global loss (`-48.1%` vs. no-review, `$9,140.87` saved over Raw XGB) and `$4,159.98` per-tx loss (`-46.2%`, `$3,764.05` saved over Raw XGB).
+- **Sparse `ML.TF_IDF` + `LOGISTIC_REG` is sensitive to `l2_reg`:** In [`narrative/teacher_student_distillation.md`](../narrative/teacher_student_distillation.md), `l2_reg = 1.0` over-penalizes small sparse `ML.TF_IDF` weights and stops early, whereas `l2_reg = 0.001` lets all `1,000` vocabulary terms converge cleanly (`25` iterations, final `loss = 0.012083`, `0.9644` holdout accuracy).
 
 ## Canonical snippet
 
@@ -81,6 +83,8 @@ Full extracted notebook walkthroughs live in this skill's `narrative/` folder �
 - [`narrative/automl_classifier.md`](../narrative/automl_classifier.md) (source: `models/automl_classifier/`)
 - [`narrative/evaluation.md`](../narrative/evaluation.md) (source: `functions/evaluation/`) — scoring predictions with `ML.METRICS` after the model is gone, and the `BOOL`/`STRING` convention measured on one table
 - [`narrative/anomaly_fraud_detection.md`](../narrative/anomaly_fraud_detection.md) (source: `workflows/anomaly_fraud_detection/`) — unsupervised vs. supervised fraud detection and Step 4 live `auto_class_weights = TRUE` Bayes recalibration audit
+- [`narrative/probability_calibration.md`](../narrative/probability_calibration.md) (source: `workflows/probability_calibration/`) — 3-way chronological split comparing Raw XGB, Bayes prior-odds SQL, and held-out `LOGISTIC_REG` Platt scaling via SQL ECE and expected-dollar-loss thresholds
+- [`narrative/teacher_student_distillation.md`](../narrative/teacher_student_distillation.md) (source: `workflows/teacher_student_distillation/`) — distilling zero-shot `AI.CLASSIFY` teacher labels into zero-token `ML.TF_IDF` and `embeddinggemma-300m` `LOGISTIC_REG` students
 
 Full syntax/options tables: see the source repo's per-model entries (`bigquery-ml/reference/create-model-model-types.md`), indexed from `bigquery-ml/RESOURCES.md`.
 

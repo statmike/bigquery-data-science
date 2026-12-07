@@ -14,7 +14,7 @@ This workflow builds and benchmarks a live **two-stage rare-event cascade** enti
 **Models used:** `models/boosted_tree_classifier` (`BOOSTED_TREE_CLASSIFIER`)
 **Functions used:** `ML.PREDICT` | `functions/evaluation` (`ML.METRICS`) | `bigquery-ai/functions/ai_predict` (`AI.PREDICT`)
 
-**Related fraud workflows:** `workflows/anomaly_fraud_detection` (`Anomaly / Fraud Detection`) (unsupervised `PCA`/`AUTOENCODER` vs. supervised `BOOSTED_TREE_CLASSIFIER` + `auto_class_weights = TRUE` calibration audit) | `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection`) (zero-training `TabFM 1.1` deep dive, context-ratio sweep, and explainability)
+**Related fraud workflows:** `workflows/anomaly_fraud_detection` (`Anomaly / Fraud Detection`) (unsupervised `PCA`/`AUTOENCODER` vs. supervised `BOOSTED_TREE_CLASSIFIER` + `auto_class_weights = TRUE` calibration audit) | `workflows/probability_calibration` (`Probability Calibration`) (held-out BigQuery ML Platt scaling, SQL reliability/ECE, and expected-dollar-loss thresholds on this dataset) | `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection`) (zero-training `TabFM 1.1` deep dive, context-ratio sweep, and explainability)
 
 **Data:** [`bigquery-public-data.ml_datasets.ulb_fraud_detection`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — `284,807` real European cardholder transactions, `492` frauds (`0.173%`), features `V1`–`V28` and `Amount` (`Time` used strictly for chronological splitting and excluded from modeling).
 
@@ -798,6 +798,7 @@ The key empirical result is that the **two-stage cascade matches or beats both s
 ## Related content
 
 - `workflows/anomaly_fraud_detection` (`workflows/anomaly_fraud_detection/`) — unsupervised `PCA`/`AUTOENCODER` vs. supervised `BOOSTED_TREE_CLASSIFIER` and the Step 4 `auto_class_weights = TRUE` Bayes calibration audit on this same ULB dataset.
+- `workflows/probability_calibration` (`workflows/probability_calibration/`) — deep dive on Bayes prior-odds vs. held-out BigQuery ML Platt scaling, SQL ECE reliability curves, and expected-dollar-loss decision boundaries.
 - `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection (BigQuery AI)`) — zero-training `TabFM 1.1` context-ratio sweep, `LOG1P` skew compression, `n_ensembles` cost curve, and counterfactual SQL reason codes.
 - `models/boosted_tree_classifier` (`models/boosted_tree_classifier/`) — full `BOOSTED_TREE_CLASSIFIER` training, evaluation, export (`xgboost_version = '2.1'`), and explainability reference.
 - `functions/evaluation` (`functions/evaluation/`) — model-free `ML.METRICS` mechanics and `BOOL` vs. `STRING` label-type conventions.

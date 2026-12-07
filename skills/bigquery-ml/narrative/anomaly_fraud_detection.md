@@ -13,7 +13,7 @@ The real ground-truth validation the 5 existing `ML.DETECT_ANOMALIES` demos — 
 
 **Data:** [`bigquery-public-data.ml_datasets.ulb_fraud_detection`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — the classic ULB/Kaggle credit-card-fraud dataset: 284,807 transactions, 492 real fraud cases (0.17%), features `Time`, `V1`-`V28` (already PCA-anonymized by the original data providers), `Amount`.
 
-**Related fraud workflows:** `workflows/two_stage_fraud_cascade` (`Two-Stage Fraud Cascade`) (Stage-1 `BOOSTED_TREE_CLASSIFIER` filter + Stage-2 `TabFM 1.1` re-ranker on this dataset) | `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection`) (zero-training `TabFM 1.1` with stratified context sampling and inline SQL Bayes prior-odds recalibration).
+**Related fraud workflows:** `workflows/two_stage_fraud_cascade` (`Two-Stage Fraud Cascade`) (Stage-1 `BOOSTED_TREE_CLASSIFIER` filter + Stage-2 `TabFM 1.1` re-ranker on this dataset) | `workflows/probability_calibration` (`Probability Calibration`) (held-out BigQuery ML Platt scaling, SQL reliability/ECE, and expected-dollar-loss thresholds on this dataset) | `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection`) (zero-training `TabFM 1.1` with stratified context sampling and inline SQL Bayes prior-odds recalibration).
 
 **References:** `RESOURCES.md` (Full reference) | [ML.DETECT_ANOMALIES docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-detect-anomalies) | `setup` (Setup guide)
 
@@ -407,6 +407,7 @@ display(client.query(topk_query, job_config=NO_CACHE).to_dataframe())
 ## Related content
 
 - `workflows/two_stage_fraud_cascade` (`workflows/two_stage_fraud_cascade/`) — uses this calibrated `BOOSTED_TREE_CLASSIFIER` as a Stage-1 filter clearing `95%`–`98%` of traffic before routing only the grey zone to `TabFM 1.1` (`AI.PREDICT`).
+- `workflows/probability_calibration` (`workflows/probability_calibration/`) — extends Step 4 Bayes prior-odds inversion with held-out BigQuery ML Platt scaling (`LOGISTIC_REG`), pure-SQL ECE/reliability curves, and cost-sensitive expected-dollar-loss thresholding.
 - `bigquery-ai/workflows/rare_fraud_detection` (`Rare-Event Fraud Detection (BigQuery AI)`) — zero-training `TabFM 1.1` fraud scoring with stratified context sampling and the same inline SQL Bayes prior-odds recalibration.
 - `functions/model_monitoring` (`functions/model_monitoring/`) — the dataset-level counterpart: `ML.VALIDATE_DATA_SKEW`/`ML.VALIDATE_DATA_DRIFT` ask "has the whole dataset shifted?" rather than "is this one row unusual?"
 - `models/pca` (`models/pca/`), `models/autoencoder` (`models/autoencoder/`), `models/kmeans` (`models/kmeans/`) — `ML.DETECT_ANOMALIES` mechanics in depth (the 3-argument requirement, `contamination`, per-row reconstruction loss).

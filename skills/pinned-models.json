@@ -37,7 +37,9 @@
   ],
   "bigquery-ml": [
     "TimesFM 2.5",
-    "TabFM 1.1"
+    "TabFM 1.1",
+    "gemini-3.8-flash",
+    "gemini-4-neon"
   ],
   "preferred_defaults": {
     "flash": "gemini-3.8-flash",

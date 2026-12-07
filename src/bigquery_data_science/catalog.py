@@ -355,7 +355,6 @@ _RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
     "stratified context",
     "auto_class_weights",
     "auto_class_weights_calibration",
-    "platt scaling",
     "prior shift",
     "prior-shift",
     "prior odds",
@@ -365,11 +364,8 @@ _RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
     "bayes recalibration",
     "bayes adjustment",
     "probability recalibration",
-    "probability calibration",
     "recalibration",
     "recalibrate",
-    "calibration",
-    "brier",
     "pr-auc",
     "pr auc",
     "precision-recall",
@@ -377,6 +373,119 @@ _RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
     "log-odds",
     "log odds",
     "logit",
+)
+
+_CALIBRATION_SPECIFIC_KEYWORDS: tuple[str, ...] = (
+    "probability_calibration",
+    "probability calibration",
+    "platt scaling",
+    "platt_scaling",
+    "platt calibration",
+    "platt calibrator",
+    "expected calibration error",
+    "ece",
+    "reliability curve",
+    "reliability_curve",
+    "reliability diagram",
+    "calibration curve",
+    "calibration plot",
+    "brier",
+    "brier score",
+    "brier_score",
+    "cost-sensitive",
+    "cost sensitive",
+    "cost_sensitive",
+    "threshold optimization",
+    "threshold_optimization",
+    "decision threshold",
+    "decision thresholds",
+    "optimal threshold",
+    "expected dollar loss",
+    "expected-dollar-loss",
+    "expected loss threshold",
+    "calibrate probabilities",
+    "calibrated probabilities",
+)
+
+_CALIBRATION_GENERIC_KEYWORDS: tuple[str, ...] = (
+    "calibration",
+    "calibrate",
+    "calibrated",
+)
+
+_DISTILLATION_KEYWORDS: tuple[str, ...] = (
+    "teacher_student_distillation",
+    "teacher-student distillation",
+    "teacher student distillation",
+    "teacher_student",
+    "teacher-student",
+    "teacher student",
+    "zero_shot_distillation",
+    "zero-shot distillation",
+    "zero shot distillation",
+    "zero-shot teacher",
+    "zero shot teacher",
+    "model distillation",
+    "knowledge distillation",
+    "distillation",
+    "distill",
+    "distilling",
+    "pseudo_labeling",
+    "pseudo-labeling",
+    "pseudo labeling",
+    "pseudo-label",
+    "pseudo label",
+    "pseudo-labels",
+    "pseudo labels",
+    "pseudolabel",
+    "pseudolabeling",
+    "bootstrap_labels",
+    "bootstrap labels",
+    "bootstrapping labels",
+    "label bootstrapping",
+    "label bootstrap",
+    "bootstrap training labels",
+    "teacher labels",
+    "teacher-labeled",
+    "teacher labeled",
+    "student model",
+    "trained student",
+    "sql student",
+    "embedding student",
+    "silver labels",
+    "weak supervision",
+)
+
+_MLOPS_MONITORING_FINOPS_KEYWORDS: tuple[str, ...] = (
+    "mlops_monitoring_finops",
+    "external_model_monitoring",
+    "external model monitoring",
+    "external model",
+    "external models",
+    "external vertex",
+    "vertex ai endpoint",
+    "cloud run model",
+    "outside bigquery",
+    "delayed label",
+    "delayed labels",
+    "delayed-label",
+    "delayed ground truth",
+    "delayed ground-truth",
+    "drift_triage",
+    "drift triage",
+    "drift incident triage",
+    "incident triage",
+    "model-free monitoring",
+    "model free monitoring",
+    "model-free drift",
+    "model free drift",
+    "logged predictions",
+    "inference logs",
+    "production inference logs",
+    "finops_audit",
+    "finops audit",
+    "gen_ai_stats_audit",
+    "gen_ai_stats audit",
 )
 
 _RARE_EVENT_AI_SIGNALS: tuple[str, ...] = (
@@ -1271,7 +1380,10 @@ def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
             "+ `ML.DETECT_ANOMALIES` (`anomaly_fraud_detection`) for full high-volume or "
             "unlabeled streams; and combine them in `two_stage_fraud_cascade` (Stage-1 "
             "trained filter + Stage-2 `TabFM 1.1` grey-zone re-ranker) when scaling "
-            "multi-million-row streams where full-table foundation inference is too costly."
+            "multi-million-row streams where full-table foundation inference is too costly. "
+            "For dedicated 3-way split Platt scaling (`LOGISTIC_REG` on held-out `Cal` "
+            "logits), SQL quantile reliability curves, Expected Calibration Error (`ECE`), "
+            "and expected-dollar-loss threshold optimization, follow `probability_calibration`."
         ),
         prerequisites=(
             "Neither `AI.PREDICT` / `AI.EVALUATE` / `AI.KEY_DRIVERS` nor "
@@ -1285,8 +1397,9 @@ def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
         next_steps=[
             (
                 "Read walkthroughs `skills/bigquery-ai/narrative/rare_fraud_detection.md`, "
-                "`skills/bigquery-ml/narrative/anomaly_fraud_detection.md`, and "
-                "`skills/bigquery-ml/narrative/two_stage_fraud_cascade.md`"
+                "`skills/bigquery-ml/narrative/anomaly_fraud_detection.md`, "
+                "`skills/bigquery-ml/narrative/two_stage_fraud_cascade.md`, and "
+                "`skills/bigquery-ml/narrative/probability_calibration.md`"
             ),
             (
                 "Inspect `skills/bigquery-ai/reference/predictive-ai.md`, "
@@ -1302,6 +1415,211 @@ def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
     )
 
 
+def _triage_probability_calibration(query: str) -> TriageResult:
+    """Build a triage result for probability calibration and cost-sensitive thresholding."""
+    return TriageResult(
+        query=query,
+        category="Probability Calibration, Platt Scaling & Cost-Sensitive Decision Thresholding",
+        recommended_skill="bigquery-ml",
+        recommended_skills=["bigquery-ml", "bigquery-ai", "bigquery-mlops"],
+        primary_options=[
+            (
+                "Native BigQuery ML Platt scaling & SQL reliability audit (`bigquery-ml` "
+                "`probability_calibration`): strict 3-way chronological split "
+                "(`Train` / `Cal` / `Test` to avoid calibration leakage), closed-form "
+                "inline SQL Bayes prior-odds inversion (`logit(p_adj) = logit(p_raw) + "
+                "LN(pi_train / (1 - pi_train))`) for `auto_class_weights = TRUE`, "
+                "1-feature `LOGISTIC_REG` Platt scaling (`auto_class_weights = FALSE`, "
+                "`l2_reg = 0`) on held-out `Cal` logits, pure-SQL quantile reliability "
+                "curves, `Brier` score, and Expected Calibration Error (`ECE`)"
+            ),
+            (
+                "Cost-sensitive decision thresholding & queue capacity (`bigquery-ml` "
+                "`probability_calibration` + `ML.ROC_CURVE` + `ML.METRICS`): compare "
+                "default `0.50`, `F1`-optimal, Bayes expected-dollar-loss optimal "
+                "(`p* = C_FP / (C_FP + C_FN)`), and fixed Top-K review budgets to align "
+                "calibrated scores with asymmetric FP/FN business costs"
+            ),
+            (
+                "Imbalanced-fraud recalibration companions (`bigquery-ml` "
+                "`anomaly_fraud_detection` + `bigquery-ai` `rare_fraud_detection`): "
+                "inline SQL Bayes prior-odds recalibration for `BOOSTED_TREE_CLASSIFIER` "
+                "(`auto_class_weights = TRUE`) and stratified-context `AI.PREDICT` "
+                "(`TabFM 1.1`, `logit(p_adj) = logit(p_raw) - logit(pi_ctx) + "
+                "logit(pi_pop)`)"
+            ),
+        ],
+        head_to_head=(
+            "Rank-only Top-K slicing is invariant under monotonic score transforms, but "
+            "fixed probability cutoffs, Bayes expected-dollar-loss decisions "
+            "(`p* = C_FP / (C_FP + C_FN)`), `Brier` score, and `ECE` fail on uncalibrated "
+            "`auto_class_weights = TRUE` or downsampled scores. Closed-form inline SQL "
+            "Bayes prior-odds inversion fixes the `50/50` or context-rate intercept shift "
+            "with zero model fitting; native BigQuery ML Platt scaling (`LOGISTIC_REG` "
+            "with `auto_class_weights = FALSE` and `l2_reg = 0` on held-out `Cal` logits "
+            "— note `NORMAL_EQUATION` is `LINEAR_REG`-only) corrects both intercept and "
+            "sigmoid slope distortion. Always fit calibrators on a held-out `Cal` split, "
+            "never on `Train`, to prevent overfitting."
+        ),
+        prerequisites=(
+            "`BOOSTED_TREE_CLASSIFIER`, `LOGISTIC_REG`, `ML.PREDICT`, `ML.ROC_CURVE`, "
+            "and `ML.METRICS` run on standard on-demand BigQuery with no Cloud Resource "
+            "Connection and no Enterprise reservation."
+        ),
+        next_steps=[
+            (
+                "Read walkthrough `skills/bigquery-ml/narrative/probability_calibration.md` "
+                "(plus companions `skills/bigquery-ml/narrative/anomaly_fraud_detection.md` "
+                "and `skills/bigquery-ai/narrative/rare_fraud_detection.md`)"
+            ),
+            (
+                "Inspect `skills/bigquery-ml/reference/classification.md` and "
+                "`skills/bigquery-ml/reference/workflows-and-pipelines.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup LOGISTIC_REG`, "
+                "`bigquery-data-science lookup ML.ROC_CURVE`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
+def _triage_teacher_student_distillation(query: str) -> TriageResult:
+    """Build a triage result for zero-shot teacher-to-student distillation."""
+    return TriageResult(
+        query=query,
+        category=(
+            "Zero-Shot Teacher-to-Student Distillation & Label Bootstrapping "
+            "(`bigquery-ml` + `bigquery-ai`)"
+        ),
+        recommended_skill="bigquery-ml",
+        recommended_skills=["bigquery-ml", "bigquery-ai"],
+        primary_options=[
+            (
+                "Zero-shot foundation teacher (`bigquery-ai` `AI.CLASSIFY` / `AI.IF` / "
+                "`AI.SCORE`): sample a compact unlabeled `teacher_pool` inside a CTE "
+                "before calling `AI.CLASSIFY(..., endpoint => 'gemini-3.8-flash')` to "
+                "bootstrap training labels while measuring exact token spend in "
+                "`INFORMATION_SCHEMA.JOBS.gen_ai_stats`"
+            ),
+            (
+                "Zero-token SQL student (`bigquery-ml` `teacher_student_distillation`): "
+                "train a deterministic `LOGISTIC_REG` classifier with "
+                "`TRANSFORM(ML.TF_IDF(REGEXP_EXTRACT_ALL(LOWER(body), r'[a-z]{3,}'), "
+                "1000, 2) OVER())` strictly on teacher labels so full-table `ML.PREDICT` "
+                "inference runs at `$0.00` AI token cost"
+            ),
+            (
+                "In-BigQuery embedding student & gold holdout audit (`bigquery-ml` + "
+                "`bigquery-ai` `teacher_student_distillation`): train `LOGISTIC_REG` "
+                "(or `BOOSTED_TREE_CLASSIFIER`) over `AI.EMBED(..., model => "
+                "'embeddinggemma-300m')` vectors and evaluate Teacher vs. Student A vs. "
+                "Student B against a hidden gold holdout with `ML.METRICS`"
+            ),
+        ],
+        head_to_head=(
+            "Scoring `1M+` rows directly with `AI.CLASSIFY` scales linearly in Gemini "
+            "tokens and latency. Distilling teacher labels from a small `teacher_pool` "
+            "into a trained `bigquery-ml` student shifts full-table scoring to "
+            "deterministic BigQuery SQL slots: Student A (`ML.TF_IDF` + `LOGISTIC_REG`) "
+            "delivers `$0.00` AI inference token cost with inspectable feature weights, "
+            "while Student B (`AI.EMBED(..., model => 'embeddinggemma-300m')` + "
+            "`LOGISTIC_REG`) adds dense semantic representations without external Vertex "
+            "API fees. Keep a hidden human-verified gold holdout untouched by both "
+            "teacher labeling and student training and audit parity with `ML.METRICS`."
+        ),
+        prerequisites=(
+            "`AI.CLASSIFY` (text EUC), `AI.EMBED` (`model => 'embeddinggemma-300m'`, GA "
+            "BigQuery-native), `LOGISTIC_REG`, `ML.TF_IDF`, `ML.PREDICT`, and "
+            "`ML.METRICS` require no Enterprise reservation and no Cloud Resource "
+            "Connection for text EUC / BigQuery-native models."
+        ),
+        next_steps=[
+            "Read walkthrough `skills/bigquery-ml/narrative/teacher_student_distillation.md`",
+            (
+                "Inspect Playbook 2 in "
+                "`skills/bigquery-data-science/reference/cross-skill-playbooks.md` and "
+                "`skills/bigquery-ml/reference/workflows-and-pipelines.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup AI.CLASSIFY`, "
+                "`bigquery-data-science lookup AI.EMBED`, "
+                "`bigquery-data-science lookup ML.TF_IDF`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
+def _triage_mlops_monitoring_finops(query: str) -> TriageResult:
+    """Build a triage result for external-model monitoring, delayed labels, and FinOps audit."""
+    return TriageResult(
+        query=query,
+        category="External-Model Monitoring, Delayed-Label Evaluation & GenAI FinOps Triage",
+        recommended_skill="bigquery-mlops",
+        recommended_skills=["bigquery-mlops", "bigquery-ml", "bigquery-ai"],
+        primary_options=[
+            (
+                "Model-free drift gate (`bigquery-mlops` + `bigquery-ml` "
+                "`mlops_monitoring_finops`): run 3-argument table-native "
+                "`ML.VALIDATE_DATA_DRIFT` on baseline vs. production inference logs "
+                "with zero `MODEL` object required, paired with `ML.DESCRIBE_DATA` and "
+                "fixed-bin `ML.BUCKETIZE` range checks to catch single-outlier "
+                "10-bucket range-shift distortions"
+            ),
+            (
+                "Delayed ground-truth evaluation (`bigquery-mlops` + `bigquery-ml` "
+                "`mlops_monitoring_finops`): join logged predictions with arrived labels "
+                "into a materialized evaluation table (enforcing `BOOL` vs. `STRING` "
+                "label-type discipline) and score precision, recall, accuracy, and F1 "
+                "via `ML.METRICS` alongside SQL `Brier` calibration shift"
+            ),
+            (
+                "Typed incident triage & live GenAI FinOps audit (`bigquery-ai` + "
+                "`bigquery-mlops` `mlops_monitoring_finops`): feed structured drift "
+                "and `ML.METRICS` deltas into `AI.AGG(..., output_schema => ...)` "
+                "(`NOT NULL OPTIONS`) for grounded incident briefs, and audit actual "
+                "job token spend in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` "
+                "(`WHERE statement_type != 'SCRIPT'`, tracking `prompt_tokens`, "
+                "`candidates_tokens`, and `thoughts_token_count`)"
+            ),
+        ],
+        head_to_head=(
+            "Models served outside BigQuery (Vertex AI Endpoints, Cloud Run, GKE, or "
+            "third-party APIs) do not need a BigQuery `MODEL` object to use BigQuery "
+            "monitoring: 3-arg `ML.VALIDATE_DATA_DRIFT` and `ML.METRICS` operate "
+            "directly on logged inference and delayed-label tables. Because "
+            "`ML.VALIDATE_DATA_DRIFT` bins numeric columns across observed min/max, a "
+            "single extreme outlier can distort 10-bucket Jensen-Shannon divergence — "
+            "pair it with `ML.DESCRIBE_DATA` quantiles and fixed-bin `ML.BUCKETIZE` "
+            "checks. Synthesize drift/metric tables with typed `AI.AGG` so the LLM "
+            "never invents arithmetic, and audit spend in `gen_ai_stats` alongside "
+            "connection IAM isolation, daily token quotas, and reservation guardrails."
+        ),
+        prerequisites=(
+            "`ML.VALIDATE_DATA_DRIFT`, `ML.DESCRIBE_DATA`, `ML.BUCKETIZE`, and "
+            "`ML.METRICS` are model-free SQL functions requiring no connection and no "
+            "reservation; text-EUC `AI.AGG` requires no connection, and "
+            "`INFORMATION_SCHEMA.JOBS.gen_ai_stats` requires `bigquery.jobs.listAll` "
+            "(or user-scoped `JOBS_BY_USER`)."
+        ),
+        next_steps=[
+            "Read walkthrough `skills/bigquery-ml/narrative/mlops_monitoring_finops.md`",
+            (
+                "Inspect `skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`, "
+                "`skills/bigquery-mlops/reference/governance-iam-and-finops.md`, and "
+                "Playbook 5 in `skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup ML.VALIDATE_DATA_DRIFT`, "
+                "`bigquery-data-science lookup ML.METRICS`, and "
+                "`bigquery-data-science lookup AI.AGG`"
+            ),
+        ],
+    )
+
+
 def triage_task(
     query: str,
     skills_dir: Path | None = None,
@@ -1310,12 +1628,18 @@ def triage_task(
     _ = skills_dir if skills_dir is not None else get_skills_dir()
     text = query.strip().lower()
 
+    if _matches_any(text, _DISTILLATION_KEYWORDS):
+        return _triage_teacher_student_distillation(query)
+
+    if _matches_any(text, _MLOPS_MONITORING_FINOPS_KEYWORDS):
+        return _triage_mlops_monitoring_finops(query)
+
     if _matches_any(text, _GOVERNANCE_FINOPS_KEYWORDS):
         return TriageResult(
             query=query,
             category="Enterprise Governance, Least-Privilege IAM & FinOps Controls",
             recommended_skill="bigquery-mlops",
-            recommended_skills=["bigquery-mlops", "bigquery-ai", "bigquery-ml"],
+            recommended_skills=["bigquery-mlops", "bigquery-ml", "bigquery-ai"],
             primary_options=[
                 (
                     "Least-privilege connection IAM isolation: withhold "
@@ -1326,7 +1650,7 @@ def triage_task(
                     "and the Authorized View `bigquery.connections.use` boundary"
                 ),
                 (
-                    "FinOps observability & hard spend caps: query "
+                    "FinOps observability & hard spend caps (`mlops_monitoring_finops`): query "
                     "`INFORMATION_SCHEMA.JOBS.gen_ai_stats` (filtering "
                     "`statement_type != 'SCRIPT'` and auditing `thoughts_token_count` + "
                     "`cost_optimization_stats`), configure daily GenAI token quotas "
@@ -1359,8 +1683,11 @@ def triage_task(
             ),
             next_steps=[
                 "Inspect `skills/bigquery-mlops/reference/governance-iam-and-finops.md`",
-                "Inspect `skills/bigquery-data-science/reference/namespace-matrix.md`",
-                "Read walkthrough `skills/bigquery-ai/narrative/enterprise_search_rerank.md`",
+                "Read walkthrough `skills/bigquery-ml/narrative/mlops_monitoring_finops.md`",
+                (
+                    "Inspect `skills/bigquery-data-science/reference/namespace-matrix.md` and "
+                    "walkthrough `skills/bigquery-ai/narrative/enterprise_search_rerank.md`"
+                ),
             ],
         )
 
@@ -1494,8 +1821,16 @@ def triage_task(
             ],
         )
 
+    if _matches_any(text, _CALIBRATION_SPECIFIC_KEYWORDS) and not _matches_any(
+        text, _RARE_EVENT_CASCADE_SIGNALS
+    ):
+        return _triage_probability_calibration(query)
+
     if _matches_any(text, _RARE_EVENT_FRAUD_KEYWORDS):
         return _triage_rare_event_fraud(query, text)
+
+    if _matches_any(text, _CALIBRATION_GENERIC_KEYWORDS):
+        return _triage_probability_calibration(query)
 
     if _matches_any(text, _DRIVER_KEYWORDS):
         return TriageResult(
@@ -1693,10 +2028,11 @@ def triage_task(
                     "`bigquery-mlops` / `bigquery-ml`"
                 ),
                 (
-                    "Universal drift monitoring & model-free evaluation: `ML.DESCRIBE_DATA`, "
-                    "`ML.CORRELATION`, `ML.VALIDATE_DATA_DRIFT`, `ML.VALIDATE_DATA_SKEW`, "
-                    "`ML.METRICS` (for BQML, `AI.*`, and external models logging to BigQuery) "
-                    "in `bigquery-mlops`"
+                    "Universal drift monitoring & model-free evaluation "
+                    "(`mlops_monitoring_finops`): `ML.DESCRIBE_DATA`, `ML.CORRELATION`, "
+                    "`ML.VALIDATE_DATA_DRIFT`, `ML.VALIDATE_DATA_SKEW`, `ML.METRICS` "
+                    "(for BQML, `AI.*`, and external models logging to BigQuery) in "
+                    "`bigquery-mlops`"
                 ),
                 (
                     "9 production orchestrators (`sql_scripting`, `scheduled_queries`, "
@@ -1725,8 +2061,9 @@ def triage_task(
                     "`skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`"
                 ),
                 (
-                    "Inspect `skills/bigquery-ml/reference/preprocessing-functions.md` "
-                    "and `skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
+                    "Inspect `skills/bigquery-ml/reference/preprocessing-functions.md`, "
+                    "`skills/bigquery-ml/narrative/mlops_monitoring_finops.md`, and "
+                    "`skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
                 ),
                 "Run `bigquery-data-science lookup ML.ENTITY_FEATURES_AT_TIME`",
             ],
@@ -1875,6 +2212,25 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "two_stage_cascade": "two_stage_fraud_cascade",
         "fraud_cascade": "two_stage_fraud_cascade",
         "rare_event_cascade": "two_stage_fraud_cascade",
+        "platt_scaling": "probability_calibration",
+        "calibration": "probability_calibration",
+        "probability_calibration": "probability_calibration",
+        "brier_score": "probability_calibration",
+        "ece": "probability_calibration",
+        "threshold_optimization": "probability_calibration",
+        "cost_sensitive": "probability_calibration",
+        "reliability_curve": "probability_calibration",
+        "distillation": "teacher_student_distillation",
+        "teacher_student": "teacher_student_distillation",
+        "teacher_student_distillation": "teacher_student_distillation",
+        "pseudo_labeling": "teacher_student_distillation",
+        "bootstrap_labels": "teacher_student_distillation",
+        "zero_shot_distillation": "teacher_student_distillation",
+        "external_model_monitoring": "mlops_monitoring_finops",
+        "finops_audit": "mlops_monitoring_finops",
+        "gen_ai_stats_audit": "mlops_monitoring_finops",
+        "drift_triage": "mlops_monitoring_finops",
+        "mlops_monitoring_finops": "mlops_monitoring_finops",
     }
 )
 

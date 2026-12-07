@@ -13,6 +13,8 @@ Train a **binary classification** model entirely in SQL with `CREATE MODEL`, the
 
 **Data:** [`bigquery-public-data.ml_datasets.census_adult_income`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — predict whether income exceeds $50K/year from census attributes.
 
+**Featured in:** `workflows/probability_calibration` (Probability Calibration & Cost-Sensitive Thresholding) — 1-feature Platt calibrator fit on held-out logits | `workflows/teacher_student_distillation` (Teacher-to-Student Distillation) — deterministic `ML.TF_IDF` and `embeddinggemma-300m` students trained on `AI.CLASSIFY` teacher labels | `workflows/mlops_monitoring_finops` (Model-Free Production Monitoring & FinOps) — ephemeral Step 1 log generator dropped before model-free monitoring.
+
 **References:** `RESOURCES.md` (Full reference) | [CREATE MODEL (GLM) docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create-glm) | `setup` (Setup guide)
 
 ---
