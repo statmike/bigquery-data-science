@@ -1,6 +1,6 @@
 ---
 name: bigquery-ml
-description: Use when training, evaluating, deploying, or monitoring a machine learning model in BigQuery with SQL (CREATE MODEL and ML.* functions) — picking a model type, choosing a preprocessing function, point-in-time feature retrieval, causal inference (including AI.CAUSAL_EFFECT), or production retraining pipelines across 23 model types, 49 functions, 22 workflows, and 9 pipelines.
+description: Use when training, evaluating, deploying, or monitoring a machine learning model in BigQuery with SQL (CREATE MODEL and ML.* functions) — picking a model type, choosing a preprocessing function, point-in-time feature retrieval, causal inference (including AI.CAUSAL_EFFECT), or production retraining pipelines across 23 model types, 49 functions, 23 workflows, and 9 pipelines.
 metadata:
   version: "0.14.0"
 ---
@@ -9,7 +9,7 @@ metadata:
 
 BigQuery ML trains and serves models with SQL and Python (`bigframes.ml`): `CREATE MODEL` selects an algorithm via `model_type`, and `ML.*` functions evaluate, predict, explain, and monitor it — no data leaves BigQuery.
 
-This skill packages a verified, field-tested 4-Lens reference distilled from live-executing all 23 model types, 49 functions, 22 workflows, and 9 orchestration pipelines in `bigquery-ml/`.
+This skill packages a verified, field-tested 4-Lens reference distilled from live-executing all 23 model types, 49 functions, 23 workflows, and 9 orchestration pipelines in `bigquery-ml/`.
 
 ## Decision Tree (Lens 1 → Lens 2)
 
@@ -24,7 +24,7 @@ This skill packages a verified, field-tested 4-Lens reference distilled from liv
 4. **Are you composing an end-to-end workflow or scheduling a production pipeline** (drift-check → conditional retrain → score across 9 orchestrators) → see [`reference/workflows-and-pipelines.md`](reference/workflows-and-pipelines.md)
 5. **Are you estimating the causal effect of an intervention or treatment?** → see the causal cluster in [`reference/workflows-and-pipelines.md`](reference/workflows-and-pipelines.md): `propensity_score_matching`, `price_elasticity_dml`, `uplift_cate`, `difference_in_differences`, `synthetic_control`, and `causal_effect` (`AI.CAUSAL_EFFECT`, documented in `bigquery-ml` so all causal estimators live side by side).
 6. **Do you already have saved predictions (from BQML, `AI.PREDICT` TabFM 1.1, multivariate `TimesFM 3.0` `AI.FORECAST` holdouts, or an external endpoint) and just need evaluation metrics?** → `ML.METRICS` requires no model object; see [`reference/regression.md`](reference/regression.md), [`reference/classification.md`](reference/classification.md), and [`../bigquery-mlops/reference/monitoring-drift-and-evaluation.md`](../bigquery-mlops/reference/monitoring-drift-and-evaluation.md).
-7. **Are you joining historical features to labeled events?** → use `ML.ENTITY_FEATURES_AT_TIME` / `ML.FEATURES_AT_TIME` in [`reference/preprocessing-functions.md`](reference/preprocessing-functions.md) and the `feature_store_workflow` narrative in [`narrative/feature_store_workflow.md`](narrative/feature_store_workflow.md).
+7. **Are you joining historical features to labeled events?** → use `ML.ENTITY_FEATURES_AT_TIME` / `ML.FEATURES_AT_TIME` in [`reference/preprocessing-functions.md`](reference/preprocessing-functions.md), the tabular skew audit in [`narrative/feature_store_workflow.md`](narrative/feature_store_workflow.md), and the two-table `AI.EMBED` + `AI.GENERATE` point-in-time workflow in [`narrative/unstructured_feature_store.md`](narrative/unstructured_feature_store.md).
 
 If the task is ambiguous between trained models (`bigquery-ml`), zero-training foundation models (`bigquery-ai`), or production orchestration/monitoring (`bigquery-mlops`), consult [`../bigquery-data-science/SKILL.md`](../bigquery-data-science/SKILL.md) first.
 
@@ -46,7 +46,7 @@ If the task is ambiguous between trained models (`bigquery-ml`), zero-training f
 
 Before returning any `bigquery-ml` SQL or Python code, verify against this checklist:
 
-- [ ] **No Future Feature Leakage**: Historical event joins against time-varying feature tables use `ML.ENTITY_FEATURES_AT_TIME` (never a `GROUP BY` or `ROW_NUMBER()` latest-row join) and set `ignore_feature_nulls` deliberately (`TRUE` for sparse/EAV updates, `FALSE` for dense snapshots).
+- [ ] **No Future Feature Leakage**: Historical event joins against time-varying feature tables use `ML.ENTITY_FEATURES_AT_TIME` (never a `GROUP BY` or `ROW_NUMBER()` latest-row join), set `ignore_feature_nulls` deliberately (`TRUE` for sparse/EAV updates, `FALSE` for dense snapshots), and separate `ARRAY<FLOAT64>` embedding tables from sparse tabular tables + `LEFT JOIN` so non-text rows do not overwrite earlier embeddings with `[]`.
 - [ ] **Reservation Gate Disclosed**: Queries using `MATRIX_FACTORIZATION` or `ML.DECODE_IMAGE` / `ML.RESIZE_IMAGE` / `ML.CONVERT_COLOR_SPACE` / `ML.CONVERT_IMAGE_TYPE` explicitly note the BigQuery `ENTERPRISE` Edition reservation requirement.
 - [ ] **Interpretable GLM Encoding**: `LINEAR_REG` and `LOGISTIC_REG` models intended for `ML.WEIGHTS` or `ML.ADVANCED_WEIGHTS` set `category_encoding_method = 'DUMMY_ENCODING'`, `calculate_p_values = TRUE`, and `l1_reg = 0` at `CREATE MODEL` time.
 - [ ] **Classification Metric Type Parity**: `ML.METRICS` and `ML.EVALUATE` callers cast `BOOL` vs `STRING` label/prediction columns deliberately (binary positive-class vs macro-averaged multiclass).
@@ -63,7 +63,7 @@ Before returning any `bigquery-ml` SQL or Python code, verify against this check
 - **Joining multiple models' `ML.PREDICT` outputs on raw features fans out duplicate feature rows** — always add a `ROW_NUMBER()` synthetic key before training.
 - **`ML.TREND`, `ML.SEASONALITY`, and `ML.DETECT_CHANGE_POINTS` gap-fill series first** — profile for ingestion outages before trusting detected change-point windows.
 - **Column type (`BOOL` vs `STRING`) changes `precision`/`recall`/`f1_score` in `ML.METRICS`** (binary positive-class vs macro-averaged 2-class).
-- **Latest-row feature joins leak future information (`roc_auc` 0.9387 leaky vs 0.5194 honest)** — always use `ML.ENTITY_FEATURES_AT_TIME`.
+- **Latest-row feature joins leak future information (`roc_auc` 0.9387 leaky vs 0.5194 honest)** — always use `ML.ENTITY_FEATURES_AT_TIME`; when combining sparse tabular updates with `AI.EMBED` `ARRAY<FLOAT64>` vectors, query two separate feature tables and `LEFT JOIN` because `ignore_feature_nulls => TRUE` treats empty arrays `[]` as non-NULL and silently overwrites earlier embeddings (`1,002 / 1,177` = `85.1%` wiped in [`narrative/unstructured_feature_store.md`](narrative/unstructured_feature_store.md)).
 - **`auto_class_weights = TRUE` preserves `50/50` reweighted prior odds at `ML.PREDICT` time** — rank order (Top-K, `ROC-AUC`, `PR-AUC`) is invariant, but raw probabilities inflate expected positives and Brier/log loss (`4.3x` `mean_p` in `anomaly_fraud_detection` Step 4); invert the shift inline via `logit(p_adj) = logit(p_raw) + LN(pi_pop / (1 - pi_pop))` or fit held-out native BigQuery ML Platt scaling (`LOGISTIC_REG` on held-out logits: `Brier -46.5%`, `ECE 25.8x` drop, global Bayes loss `-48.1%` / per-tx `-46.2%` in [`narrative/probability_calibration.md`](narrative/probability_calibration.md)) before applying thresholds or expected-loss rules (see [`reference/classification.md`](reference/classification.md)).
 
 ## 4-Lens Index
@@ -74,6 +74,6 @@ Before returning any `bigquery-ml` SQL or Python code, verify against this check
   - [`reference/unsupervised-and-specialized.md`](reference/unsupervised-and-specialized.md) — `KMEANS`, `PCA`, `AUTOENCODER`, `MATRIX_FACTORIZATION`, `CONTRIBUTION_ANALYSIS`, `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, `ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`
   - [`reference/model-management.md`](reference/model-management.md) — `TRANSFORM_ONLY`, imported models (`TENSORFLOW`, `TENSORFLOW_LITE`, `ONNX`, `XGBOOST`), `REMOTE WITH CONNECTION`, `EXPORT MODEL`, `ML.VALIDATE_DATA_DRIFT`, `ML.VALIDATE_DATA_SKEW`
   - [`reference/preprocessing-functions.md`](reference/preprocessing-functions.md) — `ML.DESCRIBE_DATA`, `ML.CORRELATION`, scalers, bucketizers, encoders, `ML.IMPUTER`, `ML.FEATURES_AT_TIME`, `ML.ENTITY_FEATURES_AT_TIME`, text, distance, image preprocessing
-  - [`reference/workflows-and-pipelines.md`](reference/workflows-and-pipelines.md) — 22 composed workflows (including causal inference, `AI.CAUSAL_EFFECT`, 2-stage `ML + AI` fraud cascade, probability calibration, teacher-to-student distillation, and model-free monitoring & FinOps) and 9 production orchestration pipelines
+  - [`reference/workflows-and-pipelines.md`](reference/workflows-and-pipelines.md) — 23 composed workflows (including causal inference, `AI.CAUSAL_EFFECT`, 2-stage `ML + AI` fraud cascade, probability calibration, teacher-to-student distillation, model-free monitoring & FinOps, and unstructured point-in-time feature store) and 9 production orchestration pipelines
 - **Lens 3 — Per-Statement Syntax Cards (`syntax/`, < 25 KB each)**: [`syntax/INDEX.md`](syntax/INDEX.md) (93 H2-sliced syntax cards)
-- **Lens 4 — Worked Walkthroughs (`narrative/`)**: 66 extracted notebook narratives in `narrative/*.md` (e.g., [`narrative/arima_plus.md`](narrative/arima_plus.md), [`narrative/feature_store.md`](narrative/feature_store.md), [`narrative/feature_store_workflow.md`](narrative/feature_store_workflow.md))
+- **Lens 4 — Worked Walkthroughs (`narrative/`)**: 67 extracted notebook narratives in `narrative/*.md` (e.g., [`narrative/arima_plus.md`](narrative/arima_plus.md), [`narrative/feature_store.md`](narrative/feature_store.md), [`narrative/feature_store_workflow.md`](narrative/feature_store_workflow.md), [`narrative/unstructured_feature_store.md`](narrative/unstructured_feature_store.md))

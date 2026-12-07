@@ -236,11 +236,11 @@ def test_release_workflow_tag_parity_accepts_rc_and_enforces_exact_prod() -> Non
         assert proc.returncode != 0, f"Expected invalid tag {invalid_tag!r} to fail"
 
 
-def test_all_109_notebooks_have_unified_kernelspec_and_clean_links() -> None:
+def test_all_notebooks_have_unified_kernelspec_and_clean_links() -> None:
     notebooks = sorted((REPO_ROOT / "bigquery-ml").rglob("*.ipynb")) + sorted(
         (REPO_ROOT / "bigquery-ai").rglob("*.ipynb")
     )
-    assert len(notebooks) == 119
+    assert len(notebooks) == 120
     leak_proj_num_re = re.compile(r"projects/[1-9]\d{10,12}/")
     v0110_executed = (
         "bigquery-ai/functions/ai_chunk_document/ai_chunk_document.ipynb",
@@ -260,6 +260,7 @@ def test_all_109_notebooks_have_unified_kernelspec_and_clean_links() -> None:
         "bigquery-ml/workflows/probability_calibration/probability_calibration.ipynb",
         "bigquery-ml/workflows/teacher_student_distillation/teacher_student_distillation.ipynb",
         "bigquery-ml/workflows/mlops_monitoring_finops/mlops_monitoring_finops.ipynb",
+        "bigquery-ml/workflows/unstructured_feature_store/unstructured_feature_store.ipynb",
         "bigquery-ai/overview.ipynb",
     )
     for rel_nb in v0110_executed:

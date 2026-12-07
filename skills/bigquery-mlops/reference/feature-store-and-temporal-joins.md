@@ -26,6 +26,7 @@ Both functions require the feature history table to have a `STRING` column named
 | **Sparse Event Stream** | A single event update touching only 1–2 features (e.g., a shipment row leaves `lifetime_orders` `NULL`) | "This event did not update this feature — carry forward the latest non-null value" | **`ignore_feature_nulls => TRUE`** | **Repaired 17,440 entities** whose latest event was a shipment/delivery rather than an order placement. |
 | **Dense Snapshot Table** | A complete state snapshot at `feature_timestamp` | "This feature is genuinely unknown or not yet applicable at this timestamp" (e.g., `delivery_days` on an order still in transit) | **`ignore_feature_nulls => FALSE`** *(default)* | Setting `TRUE` on a dense table **fabricated delivery durations for 1,572 customers** whose latest order was cancelled or still in transit by pulling an earlier order's delivery duration! |
 | **Entity-Attribute-Value (EAV)** | `(entity_id, feature_timestamp, feature_name, feature_value)` | Feature was not emitted at that timestamp | Pivot to wide format first, then set **`ignore_feature_nulls => TRUE`** | Verified to round-trip bit-identically to the sparse wide table answer. |
+| **Sparse Tabular + `ARRAY<FLOAT64>` Embeddings** | Mixed tabular updates and `AI.EMBED` vectors in one table | Missing array is `[]` (BigQuery `ARRAY` cannot be `NULL`), so `ignore_feature_nulls => TRUE` does **not** walk back | **Split into two feature tables** (tabular + text/embeddings), run two `ML.ENTITY_FEATURES_AT_TIME` calls, and `LEFT JOIN` | Unified sparse table **silently wiped `1,002 / 1,177` (`85.1%`)** embeddings to `[]`; two separate tables + `LEFT JOIN` preserved **`1,177 / 1,177` (`100%`)** with `0` wipes ([`unstructured_feature_store.md`](../../bigquery-ml/narrative/unstructured_feature_store.md)). |
 
 ---
 
@@ -53,6 +54,9 @@ When an application outside BigQuery (such as a real-time checkout service or a 
 
 ## 5. Verified empirical gotchas
 
+- **`ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` silently wipes earlier embeddings to `[]` on a unified sparse table**:
+  - BigQuery `ARRAY` columns cannot store `NULL` — missing array values are stored as empty arrays (`[]`), which `ML.ENTITY_FEATURES_AT_TIME(..., ignore_feature_nulls => TRUE)` treats as non-NULL rather than walking back. Combining sparse tabular updates and `AI.EMBED` `ARRAY<FLOAT64>` vectors in one history table carries scalar columns forward while silently overwriting earlier `768`-dim embeddings with `[]` on every subsequent non-text row.
+  - Verified live in [`unstructured_feature_store.md`](../../bigquery-ml/narrative/unstructured_feature_store.md) across `1,400` B2B accounts (`2,732` support notes, `223` cold-start accounts): **`1,002 / 1,177` (`85.1%`)** of accounts with prior tickets lost their embeddings on a unified sparse table, whereas separating `tabular_history` and `text_features` and `LEFT JOIN`ing two `ML.ENTITY_FEATURES_AT_TIME(..., ignore_feature_nulls => TRUE)` calls onto the label table preserved **`1,177 / 1,177` (`100%`)** embeddings with **`0` silent wipes** and retained all `223` cold-start accounts. In the 4-arm ablation (`BOOSTED_TREE_CLASSIFIER`, `xgboost_version = '2.1'`), `Arm B Honest PIT` reached `ROC-AUC 0.8318` / `PR-AUC 0.7498` / `F1 0.6207` vs. `Tabular Only` (`0.6670` / `0.5553` / `0.4862`) and leaky `Arm A` (`0.9766` offline collapsing to `0.7401` / `F1 0.4626` in production), with `0.0` `ML.FEATURES_AT_TIME` serving skew across `16` matched accounts.
 - **`ML.ENTITY_FEATURES_AT_TIME` drops extra columns from `entity_table` and performs an INNER join**:
   - Only `entity_id`, `feature_timestamp` (renamed from `entity_table.time`), and the feature columns are returned — your label column and event ID must be joined back on `(entity_id, feature_timestamp)`.
   - If an entity has **no feature row at or before its requested `time`** (a cold-start entity), `ML.ENTITY_FEATURES_AT_TIME` **drops the row entirely** rather than returning `NULL` features (verified live: 26,979 requests placed 1 day before each customer's first event returned `0` rows). If cold-start entities matter at serving time, `LEFT JOIN` your `entity_table` onto the `ML.ENTITY_FEATURES_AT_TIME` result.
@@ -123,6 +127,47 @@ FROM ML.PREDICT(
 );
 ```
 
+### C. Two-Table Point-in-Time Join for Sparse Tabular + `ARRAY<FLOAT64>` Embeddings
+
+```sql
+-- Separate tabular telemetry and AI.EMBED histories so non-text rows never wipe ARRAY<FLOAT64> to []
+WITH labels AS (
+  SELECT entity_id, time, will_churn
+  FROM `bq_ml.workflow_ufs_labels`
+),
+pit_tabular AS (
+  SELECT *
+  FROM ML.ENTITY_FEATURES_AT_TIME(
+    TABLE `bq_ml.workflow_ufs_tabular_history`,
+    (SELECT entity_id, time FROM labels),
+    num_rows => 1,
+    ignore_feature_nulls => TRUE
+  )
+),
+pit_text AS (
+  SELECT *
+  FROM ML.ENTITY_FEATURES_AT_TIME(
+    TABLE `bq_ml.workflow_ufs_text_features`,
+    (SELECT entity_id, time FROM labels),
+    num_rows => 1,
+    ignore_feature_nulls => TRUE
+  )
+)
+SELECT
+  l.entity_id,
+  l.time AS cutoff_time,
+  l.will_churn,
+  tab.* EXCEPT(entity_id, feature_timestamp),
+  txt.ticket_embedding,
+  txt.severity_score,
+  txt.mentions_cancellation_risk
+FROM labels AS l
+LEFT JOIN pit_tabular AS tab
+  ON l.entity_id = tab.entity_id AND l.time = tab.feature_timestamp
+LEFT JOIN pit_text AS txt
+  ON l.entity_id = txt.entity_id AND l.time = txt.feature_timestamp;
+```
+
 ---
 
 ## 7. Go deeper (Lens 3 & Lens 4)
@@ -130,5 +175,6 @@ FROM ML.PREDICT(
 - **Lens 4 — Worked Walkthroughs (`../../bigquery-ml/narrative/`)**:
   - [`feature_store.md`](../../bigquery-ml/narrative/feature_store.md) (`bigquery-ml/functions/feature_store/`) — `ML.FEATURES_AT_TIME` and `ML.ENTITY_FEATURES_AT_TIME` across dense, sparse, and EAV tables, the `ignore_feature_nulls` proof in both directions, the `QUALIFY` alias-shadowing trap, and the cold-start inner-join proof
   - [`feature_store_workflow.md`](../../bigquery-ml/narrative/feature_store_workflow.md) (`bigquery-ml/workflows/feature_store/`) — End-to-end 3-arm training/serving skew audit (`0.9387` leaky → `0.5299` collapse vs `0.5194` honest) and query-cache trap proof
+  - [`unstructured_feature_store.md`](../../bigquery-ml/narrative/unstructured_feature_store.md) (`bigquery-ml/workflows/unstructured_feature_store/`) — Live Playbook 1 proof: `AI.EMBED` + `AI.GENERATE` point-in-time feature store, `ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` silent `[]` wipe (`85.1%` wiped on unified table vs. `0` wipes with two tables + `LEFT JOIN`), 4-arm ablation (`0.8318` honest ROC-AUC), `0.0` `ML.FEATURES_AT_TIME` serving parity, and `gen_ai_stats` audit
 - **Lens 3 — Syntax Cards (`../../bigquery-ml/syntax/`)**:
   - [`7-point-in-time-feature-retrieval-which-of-the-two.md`](../../bigquery-ml/syntax/7-point-in-time-feature-retrieval-which-of-the-two.md) · [`point-in-time-feature-retrieval-mlfeatures_at_time-mlentity_features_at_time.md`](../../bigquery-ml/syntax/point-in-time-feature-retrieval-mlfeatures_at_time-mlentity_features_at_time.md) · [`mlentity_features_at_time.md`](../../bigquery-ml/syntax/mlentity_features_at_time.md) · [`mlfeatures_at_time.md`](../../bigquery-ml/syntax/mlfeatures_at_time.md)

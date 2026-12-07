@@ -7,7 +7,7 @@
     "feature_store_workflow.md": "workflows/feature_store/feature_store.ipynb"
   },
   "generated_date": "2026-12-07",
-  "source_commit": "0ad6e58",
+  "source_commit": "abfae9f",
   "reference_files": [
     "classification.md",
     "model-management.md",
@@ -174,6 +174,7 @@
     "time_series.md",
     "transform_only.md",
     "two_stage_fraud_cascade.md",
+    "unstructured_feature_store.md",
     "uplift_cate.md",
     "vertex_kfp.md",
     "wide_and_deep_classifier.md",

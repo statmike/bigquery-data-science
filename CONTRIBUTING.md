@@ -1,6 +1,6 @@
 # Contributing to `bigquery-data-science`
 
-Thank you for your interest in contributing to `bigquery-data-science`. This repository unifies **115 live-executed BigQuery ML and BigQuery AI notebooks and SQL scripts**, **4-Lens Agent Skills** (`skills/`), and the **zero-dependency `bigquery-data-science` Python CLI and stdio MCP server** (`src/bigquery_data_science/`).
+Thank you for your interest in contributing to `bigquery-data-science`. This repository unifies **116 live-executed BigQuery ML and BigQuery AI topic notebooks and SQL scripts**, **4-Lens Agent Skills** (`skills/`), and the **zero-dependency `bigquery-data-science` Python CLI and stdio MCP server** (`src/bigquery_data_science/`).
 
 Issues and pull requests for bug fixes, documentation improvements, release-note updates, and workflow enhancements are welcome.
 
@@ -27,7 +27,7 @@ uv run ruff format --check src tests && \
 - **Formatted, Linted & Typed:** `ruff format --check src tests`, `ruff check src tests`, and `mypy src` (strict mode) must exit with zero errors.
 - **Tested:** `uv run pytest -q` runs the offline unit test suite covering version parity, README link rewriting, `uv.lock` public index hygiene, the skill installer, catalog `lookup`/`search`/`triage`, the stdio MCP server, and all maintainer tooling checks.
 - **Skills & Reference Sweep:** `uv run bigquery-data-science sweep` validates all 4 skills (`validate --all`), markdown links and `#anchors` (`check-links`), `RESOURCES.md` coverage (`check-reference`), H2-sliced syntax cards (`check-syntax-sync`), model version pins (`check-pinned-models`), extracted notebook narratives (`check-narratives`), status labels (`check-status-labels`), bidirectional cross-references (`check-crossrefs`), numeric prose claims (`check-notebook-claims`), code-cell output hygiene (`sanitize-notebooks --check`), Markdown/Mermaid compilation (`check-markdown`), and `.ipynb` $\to$ `.sql` companion parity & static SQL review (`check-sql-companions`).
-- **Headers:** `python3 architectures/headers/sync_headers.py --check` verifies all 119 notebooks and 21 domain markdown files carry current `statmike/bigquery-data-science` headers.
+- **Headers:** `python3 architectures/headers/sync_headers.py --check` verifies all 120 notebooks and 21 domain markdown files carry current `statmike/bigquery-data-science` headers.
 - **Cold-Install Smoke Gate:** `./scripts/check_install.sh` builds the wheel and sdist via `uv build`, verifies the wheel is `< 2.0 MB` with zero `.ipynb` files, installs it into an isolated virtualenv, and exercises the CLI and stdio MCP server.
 - **Optional Local Pre-Commit Hooks:** Run `uv run pre-commit install` once after cloning to run `ruff format --check`, `ruff check`, `mypy`, and `bigquery-data-science sweep` automatically on `git commit` (configured in [`.pre-commit-config.yaml`](.pre-commit-config.yaml)).
 

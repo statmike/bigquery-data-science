@@ -338,6 +338,8 @@ at **`$0.05` / 1M input tokens** and **`$0.20` / 1M output tokens**. Exact bille
 
 **BigFrames API:** `bigframes.bigquery.ai.predict(training_df, prediction_df, *, label_col='label')` (in `bigframes 2.51.0`, returning a BigFrames `DataFrame` with `predicted_<label>` and classification probability columns). The wrapper only exposes `label_col` — neither `model` nor `n_ensembles` is exposed yet; use `%%bigquery` or `session.read_gbq_query()` when setting them.
 
+**Repo examples (tested):** [`workflows/tabular_prediction/`](../workflows/tabular_prediction/) (zero-shot `TabFM 1.1` vs. trained `LINEAR_REG` and `BOOSTED_TREE_REGRESSOR` on identical `FARM_FINGERPRINT` splits), [`workflows/rare_fraud_detection/`](../workflows/rare_fraud_detection/) (stratified context sampling, inline SQL Bayes prior-odds recalibration, and live `n_ensembles` vs. `gen_ai_stats` cost sweep), and [`bigquery-ml/workflows/two_stage_fraud_cascade/`](../../bigquery-ml/workflows/two_stage_fraud_cascade/) (Stage-1 `BOOSTED_TREE_CLASSIFIER` clearing `98%` of out-of-time traffic before routing the `Top 2%` grey zone to `AI.PREDICT` `TabFM 1.1`, cutting live token spend `25.6x` while reaching `PR-AUC = 0.7899`).
+
 ---
 
 ## `AI.EVALUATE`
@@ -455,3 +457,5 @@ The TabFM branch accepts no `horizon`, `id_cols`, `context_window`, `data_col`, 
 **Provisioned throughput & Pricing:** Not specified. TimesFM 2.5 bills at the BigQuery ML evaluation/prediction compute rate (TimesFM 3.0 moves to token pricing as early as `2026-12-01`). The TabFM branch incurs active TabFM token billing (`$0.05` / 1M input, `$0.20` / 1M output, scaling linearly with `n_ensembles` in `[1, 32]`, default `4`, on TabFM 1.1; logged in `gen_ai_stats` as `endpoint = 'TabFM-1.1'` / `'TabFM-1.0'`).
 
 **BigFrames API:** `bigframes.bigquery.ai.evaluate(...)` (in `bigframes 2.51.0` for TimesFM and TabFM evaluation; `bigframes.ml.forecasting.ARIMAPlus.evaluate()` evaluates `ARIMA_PLUS`, not TimesFM). In TabFM mode (`label_col` set), the wrapper only forwards `label_col` — it does not forward `model` or expose `n_ensembles`, so use `%%bigquery` or `session.read_gbq_query()` when setting them.
+
+**Repo examples (tested):** [`workflows/time_series_intelligence/`](../workflows/time_series_intelligence/) (TimesFM forecast evaluation), [`workflows/tabular_prediction/`](../workflows/tabular_prediction/), [`workflows/rare_fraud_detection/`](../workflows/rare_fraud_detection/) (comparing `AI.EVALUATE` against materialized `AI.PREDICT` scored with `ML.METRICS`), and [`bigquery-ml/workflows/two_stage_fraud_cascade/`](../../bigquery-ml/workflows/two_stage_fraud_cascade/) (materializing `AI.PREDICT` once and scoring with `ML.METRICS` to avoid paying TabFM token billing twice).

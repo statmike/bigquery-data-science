@@ -66,7 +66,7 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     }
     assert by_name["bigquery-data-science"]["reference_count"] == 2
     assert by_name["bigquery-ml"]["syntax_count"] == 93
-    assert by_name["bigquery-ml"]["narrative_count"] == 66
+    assert by_name["bigquery-ml"]["narrative_count"] == 67
     assert by_name["bigquery-ai"]["syntax_count"] == 47
     assert by_name["bigquery-ai"]["narrative_count"] == 49
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -2252,4 +2252,127 @@ def test_live_mlops_monitoring_finops_walkthrough_and_search() -> None:
     )
     assert any(
         hit.file_path == "bigquery-ml/narrative/mlops_monitoring_finops.md" for hit in search_hits
+    )
+
+
+def test_wave_c_unstructured_feature_store_triage_and_walkthrough_aliases(
+    tmp_path: Path,
+) -> None:
+    ufs_queries = (
+        "build an unstructured feature store combining AI.EMBED support notes and "
+        "ML.ENTITY_FEATURES_AT_TIME",
+        "why does ignore_feature_nulls wipe ARRAY<FLOAT64> embeddings to an empty array "
+        "in ML.ENTITY_FEATURES_AT_TIME",
+        "prevent temporal leakage when joining support tickets with ML.ENTITY_FEATURES_AT_TIME "
+        "for churn modeling",
+        "point-in-time embeddings with embeddinggemma-300m and ML.FEATURES_AT_TIME",
+    )
+    for query_text in ufs_queries:
+        triage_res = triage_task(query_text)
+        assert "Unstructured Point-in-Time Feature Store" in triage_res.category, query_text
+        assert triage_res.recommended_skill == "bigquery-mlops", query_text
+        assert triage_res.recommended_skills == [
+            "bigquery-mlops",
+            "bigquery-ai",
+            "bigquery-ml",
+        ], query_text
+        rendered = triage_res.format_text()
+        for expected_token in (
+            "unstructured_feature_store",
+            "AI.EMBED",
+            "embeddinggemma-300m",
+            "ML.ENTITY_FEATURES_AT_TIME",
+            "ML.FEATURES_AT_TIME",
+            "ignore_feature_nulls",
+            "ARRAY<FLOAT64>",
+            "LEFT JOIN",
+            "BOOSTED_TREE_CLASSIFIER",
+            "feature-store-and-temporal-joins.md",
+        ):
+            assert expected_token in rendered, f"{expected_token!r} missing for {query_text!r}"
+
+    # Regression guards: non-unstructured feature-store, ticket-generation, and vector search routes
+    plain_pit = triage_task("prevent point in time feature store label leakage")
+    assert "Feature Retrieval" in plain_pit.category
+    assert "unstructured_feature_store" in plain_pit.format_text()
+
+    plain_tickets = triage_task("summarize support tickets with AI.GENERATE and gemini")
+    assert "Generative SQL" in plain_tickets.category
+
+    classify_tickets = triage_task("classify support tickets with AI.CLASSIFY and AI.IF")
+    assert "Generative SQL" in classify_tickets.category
+
+    plain_vec = triage_task("hybrid vector and keyword search over SKU catalog")
+    assert "Embeddings, Vector Search" in plain_vec.category
+
+    # Isolated walkthrough aliases and narrative search
+    custom_skills = tmp_path / "skills"
+    ml_narrative_dir = custom_skills / "bigquery-ml" / "narrative"
+    ml_narrative_dir.mkdir(parents=True)
+    (ml_narrative_dir / "unstructured_feature_store.md").write_text(
+        "# Unstructured Feature Store & Point-in-Time Embeddings\n\n"
+        "Combine `AI.EMBED` (`embeddinggemma-300m`) and `AI.GENERATE` with two-table "
+        "`ML.ENTITY_FEATURES_AT_TIME(..., ignore_feature_nulls => TRUE)` to avoid the "
+        "`ARRAY<FLOAT64>` empty-array wipe, then train `BOOSTED_TREE_CLASSIFIER` and "
+        "serve via `ML.FEATURES_AT_TIME`.\n",
+        encoding="utf-8",
+    )
+
+    for alias in (
+        "unstructured_feature_store",
+        "unstructured-feature-store",
+        "unstructured_features",
+        "point_in_time_embeddings",
+        "point-in-time-embeddings",
+        "pit_embeddings",
+        "temporal_embeddings",
+        "embedding_feature_store",
+        "empty_array_wipe",
+        "empty-array-wipe",
+        "array_ignore_feature_nulls",
+    ):
+        wt = get_walkthrough(alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/unstructured_feature_store.md"
+
+    hits = search_catalog(
+        "ARRAY<FLOAT64> ignore_feature_nulls AI.EMBED ML.ENTITY_FEATURES_AT_TIME",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+        skills_dir=custom_skills,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/unstructured_feature_store.md" for hit in hits
+    )
+
+
+def test_live_unstructured_feature_store_walkthrough_and_search() -> None:
+    for topic in (
+        "unstructured_feature_store",
+        "point_in_time_embeddings",
+        "pit_embeddings",
+        "empty_array_wipe",
+        "array_ignore_feature_nulls",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/unstructured_feature_store.md"
+        content = str(walkthrough["content"])
+        assert "ML.ENTITY_FEATURES_AT_TIME" in content
+        assert "ML.FEATURES_AT_TIME" in content
+        assert "AI.EMBED" in content
+        assert "BOOSTED_TREE_CLASSIFIER" in content
+        assert "ignore_feature_nulls" in content
+
+    search_hits = search_catalog(
+        "unstructured feature store AI.EMBED ML.ENTITY_FEATURES_AT_TIME ignore_feature_nulls",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/unstructured_feature_store.md"
+        for hit in search_hits
     )

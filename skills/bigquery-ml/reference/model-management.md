@@ -84,6 +84,7 @@ Full extracted notebook walkthroughs live in this skill's `narrative/` folder �
 - [`narrative/remote.md`](../narrative/remote.md) (source: `models/remote/`) — full round trip: LOGISTIC_REG → EXPORT MODEL → Vertex AI deploy → CLOUD_RESOURCE connection → REMOTE model → ML.PREDICT
 - [`narrative/export.md`](../narrative/export.md) (source: `models/export/`) — EXPORT MODEL covering both TF SavedModel and XGBoost Booster formats, run locally outside BigQuery
 - [`narrative/model_monitoring.md`](../narrative/model_monitoring.md) (source: `functions/model_monitoring/`) — all four data validation/drift functions on census_adult_income; also used as the conditional-retrain trigger in pipelines/
+- [`narrative/mlops_monitoring_finops.md`](../narrative/mlops_monitoring_finops.md) (source: `workflows/mlops_monitoring_finops/`) — end-to-end model-free monitoring (`ML.VALIDATE_DATA_DRIFT`, `ML.DESCRIBE_DATA`, fixed-bin `ML.BUCKETIZE`), delayed `ML.METRICS` evaluation, typed `AI.AGG` triage, and `gen_ai_stats` FinOps with `0` `MODEL` objects
 
 Full documentation for the data validation functions lives in the source repo at `bigquery-ml/reference/model-management-monitoring.md`. For enterprise Custom Organization Policies (`bigquery.googleapis.com/Model`), Lakehouse Iceberg RLS/CLS (GA), connection-scoped IAM lockdown, and reservation/FinOps guardrails, see [`../../bigquery-mlops/reference/governance-iam-and-finops.md`](../../bigquery-mlops/reference/governance-iam-and-finops.md).
 

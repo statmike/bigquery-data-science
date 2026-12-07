@@ -15,6 +15,12 @@ from bigquery_data_science.tooling.bump_version import (
     validate_semver,
 )
 from bigquery_data_science.tooling.convert_notebook import convert_notebook
+from bigquery_data_science.tooling.count_parity import (
+    EXPECTED_PNG_DIMENSIONS,
+    check_count_parity,
+    compute_repo_counts,
+    read_png_dimensions,
+)
 from bigquery_data_science.tooling.crossrefs import check_crossrefs
 from bigquery_data_science.tooling.link_policy import check_project
 from bigquery_data_science.tooling.manifest import (
@@ -210,7 +216,7 @@ def test_convert_notebook_and_narrative_drift_detection(tmp_path: Path) -> None:
         shutil.copytree(SKILLS_ROOT, staged_skills)
         sync_all_narratives(staged_skills, REPO_ROOT)
         results = check_all_narratives(staged_skills, REPO_ROOT)
-    assert results["bigquery-ml"].checked == 66
+    assert results["bigquery-ml"].checked == 67
     assert results["bigquery-ai"].checked == 49
     assert results["bigquery-ml"].ok
     assert results["bigquery-ai"].ok
@@ -1411,6 +1417,200 @@ def test_sanitize_notebooks_cli_and_unhandled_error_outputs(
                 "--repo-root",
                 str(work_root),
                 str(work_root),
+            ]
+        )
+        == 0
+    )
+
+
+def _stage_mirrored_parity_repo(dest: Path) -> Path:
+    """Create a fast mirrored temp repository with real textual/PNG surfaces and stub assets."""
+    import re
+
+    for rel_file in (
+        "README.md",
+        "pyproject.toml",
+        "CONTRIBUTING.md",
+        "plugin.json",
+        ".claude-plugin/marketplace.json",
+        "bigquery-ml/README.md",
+        "bigquery-ai/README.md",
+        "bigquery-ai/workflows/README.md",
+        "docs/assets/readme_architecture.svg",
+        "docs/assets/readme_architecture.html",
+        "docs/assets/readme_architecture.png",
+        "docs/assets/social_card.html",
+        "docs/assets/social_card.png",
+    ):
+        src = REPO_ROOT / rel_file
+        if src.is_file():
+            target = dest / rel_file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+
+    # Copy skills/ directory directly (lightweight markdown + manifests)
+    shutil.copytree(SKILLS_ROOT, dest / "skills")
+
+    # Mirror bigquery-ml/ and bigquery-ai/ directory structure with tiny stub files
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        domain_src = REPO_ROOT / domain
+        for pattern in ("*.ipynb", "*.sql"):
+            for path in sorted(domain_src.rglob(pattern)):
+                if ".ipynb_checkpoints" in path.parts or ".venv" in path.parts:
+                    continue
+                stub = dest / path.relative_to(REPO_ROOT)
+                stub.parent.mkdir(parents=True, exist_ok=True)
+                stub.write_text("{}\n" if pattern == "*.ipynb" else "SELECT 1;\n", encoding="utf-8")
+        ref_dir = domain_src / "reference"
+        if ref_dir.is_dir():
+            for ref_md in sorted(ref_dir.glob("*.md")):
+                stub_ref = dest / ref_md.relative_to(REPO_ROOT)
+                stub_ref.parent.mkdir(parents=True, exist_ok=True)
+                stub_ref.write_text("# Ref\n", encoding="utf-8")
+
+    # Ensure [notebooks] scope in temp README matches live mirrored total_notebooks cleanly
+    counts = compute_repo_counts(dest, dest / "skills")
+    readme_path = dest / "README.md"
+    readme_text = readme_path.read_text(encoding="utf-8")
+    readme_text = re.sub(
+        r"(`?\[notebooks\]`?\*\* \| [^|\n]*\ball )\d+( notebooks)",
+        rf"\g<1>{counts.total_notebooks}\g<2>",
+        readme_text,
+        count=1,
+    )
+    readme_path.write_text(readme_text, encoding="utf-8")
+    return dest
+
+
+def test_count_parity_passes_on_synced_temp_repo_and_detects_all_failure_modes(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import struct
+
+    # Direct PNG IHDR parser verification
+    for rel_png, expected_dims in EXPECTED_PNG_DIMENSIONS.items():
+        assert read_png_dimensions(REPO_ROOT / rel_png) == expected_dims
+
+    clean_repo = _stage_mirrored_parity_repo(tmp_path / "clean_repo")
+    clean_res = check_count_parity(clean_repo)
+    assert clean_res.ok, [f.format() for f in clean_res.findings]
+    assert clean_res.checked_files == 17
+    assert clean_res.checked_visuals == 2
+    assert clean_res.checked_workflows == clean_res.counts.total_workflows
+
+    # Historical numbers appended below `## Audit Log` in skills/PLANS.md must not trigger errors
+    plans_path = clean_repo / "skills" / "PLANS.md"
+    plans_path.write_text(
+        plans_path.read_text(encoding="utf-8")
+        + "\n- **2026-01-01** — Historical note mentioning 999 walkthroughs and 123 cards.\n",
+        encoding="utf-8",
+    )
+    assert check_count_parity(clean_repo).ok
+
+    # CLI human and --json output succeed on clean temp repo
+    assert main(["check-counts", "--repo-root", str(clean_repo)]) == 0
+    _ = capsys.readouterr()
+    assert main(["check-counts", "--repo-root", str(clean_repo), "--json"]) == 0
+    json_payload = json.loads(capsys.readouterr().out)
+    assert json_payload["ok"] is True
+    assert json_payload["counts"]["total_notebooks"] == clean_res.counts.total_notebooks
+    assert json_payload["findings"] == []
+
+    # Failure mode (a1): stale walkthrough count in plugin.json
+    stale_plugin_repo = tmp_path / "stale_plugin"
+    shutil.copytree(clean_repo, stale_plugin_repo)
+    plugin_path = stale_plugin_repo / "plugin.json"
+    plugin_data = json.loads(plugin_path.read_text(encoding="utf-8"))
+    plugin_data["description"] = plugin_data["description"].replace(
+        f"{clean_res.counts.total_narratives} live-verified walkthroughs",
+        "99 live-verified walkthroughs",
+    )
+    plugin_path.write_text(json.dumps(plugin_data, indent=2) + "\n", encoding="utf-8")
+    stale_plugin_res = check_count_parity(stale_plugin_repo)
+    assert not stale_plugin_res.ok
+    assert any(f.path == "plugin.json" and f.category == "count" for f in stale_plugin_res.findings)
+    assert main(["check-counts", "--repo-root", str(stale_plugin_repo)]) == 1
+
+    # Failure mode (a2): stale count in README.md (Navigator heading & [notebooks] scope)
+    stale_readme_repo = tmp_path / "stale_readme"
+    shutil.copytree(clean_repo, stale_readme_repo)
+    readme_path = stale_readme_repo / "README.md"
+    readme_text = readme_path.read_text(encoding="utf-8")
+    readme_text = readme_text.replace(
+        f"All {clean_res.counts.total_workflows} Workflows",
+        "All 999 Workflows",
+    ).replace(
+        f"for all {clean_res.counts.total_notebooks} notebooks",
+        "for all 100 notebooks",
+    )
+    readme_path.write_text(readme_text, encoding="utf-8")
+    stale_readme_res = check_count_parity(stale_readme_repo)
+    assert not stale_readme_res.ok
+    readme_msgs = [f.message for f in stale_readme_res.findings if f.path == "README.md"]
+    assert any("Navigator heading" in msg for msg in readme_msgs)
+    assert any("[notebooks] extra scope" in msg for msg in readme_msgs)
+
+    # Failure mode (b): missing workflow slug in cross-skill-playbooks.md
+    missing_wf_repo = tmp_path / "missing_workflow"
+    shutil.copytree(clean_repo, missing_wf_repo)
+    playbooks_path = (
+        missing_wf_repo
+        / "skills"
+        / "bigquery-data-science"
+        / "reference"
+        / "cross-skill-playbooks.md"
+    )
+    filtered_lines = [
+        line
+        for line in playbooks_path.read_text(encoding="utf-8").splitlines()
+        if "bigquery-ml/workflows/churn_retention/" not in line
+    ]
+    playbooks_path.write_text("\n".join(filtered_lines) + "\n", encoding="utf-8")
+    missing_wf_res = check_count_parity(missing_wf_repo)
+    assert not missing_wf_res.ok
+    assert any(
+        f.category == "workflow-index"
+        and f.path == "skills/bigquery-data-science/reference/cross-skill-playbooks.md"
+        and "churn_retention" in f.message
+        for f in missing_wf_res.findings
+    )
+
+    # Failure mode (c): wrong PNG dimensions and corrupt header in social_card.png
+    bad_png_repo = tmp_path / "bad_png"
+    shutil.copytree(clean_repo, bad_png_repo)
+    social_png = bad_png_repo / "docs" / "assets" / "social_card.png"
+    bad_ihdr = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 800, 600)
+    social_png.write_bytes(bad_ihdr)
+    bad_png_res = check_count_parity(bad_png_repo)
+    assert not bad_png_res.ok
+    assert any(
+        f.category == "visual"
+        and f.path == "docs/assets/social_card.png"
+        and "expected 1280x640, found 800x600" in f.message
+        for f in bad_png_res.findings
+    )
+    assert main(["check-counts", "--repo-root", str(bad_png_repo)]) == 1
+
+    social_png.write_bytes(b"not-a-png")
+    corrupt_png_res = check_count_parity(bad_png_repo)
+    assert not corrupt_png_res.ok
+    assert any(
+        f.category == "visual" and "invalid PNG" in f.message for f in corrupt_png_res.findings
+    )
+
+
+def test_count_parity_passes_on_live_repository() -> None:
+    result = check_count_parity(REPO_ROOT, SKILLS_ROOT)
+    assert result.ok, result.format_text()
+    assert (
+        main(
+            [
+                "check-counts",
+                "--repo-root",
+                str(REPO_ROOT),
+                "--skills-root",
+                str(SKILLS_ROOT),
             ]
         )
         == 0

@@ -80,12 +80,16 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 | [Document Intelligence](document_intelligence/) | AI.CLASSIFY, AI.GENERATE, AI.SCORE, AI.AGG (text + output_schema) | Classify mixed documents, extract fields, score quality, and summarize into executive prose and typed portfolio audits |
 | [Insurance Claims Adjustment](claims_adjustment/) | AI.IF, AI.SCORE, AI.CLASSIFY, AI.GENERATE (output_schema), AI.AGG (output_schema) | Gate claimant photo quality (`AI.SCORE` + `AI.IF`), classify and sub-classify Auto and Roof claims (`AI.CLASSIFY`), route edge cases to human review, extract type-specific damage schemas (`AI.GENERATE`), compile adjuster dispatch queues (`AI.AGG`), and audit multimodal token spend via `INFORMATION_SCHEMA.JOBS.gen_ai_stats` (`178,569` total tokens; Step 1 gate avoids `~23,546` downstream tokens on 4 rejected photos) |
 
+> **Cross-domain distillation & monitoring:** See [`Teacher-to-Student Distillation`](../../bigquery-ml/workflows/teacher_student_distillation/) in `bigquery-ml` for distilling `AI.CLASSIFY` (`gemini-3.8-flash`) teacher labels into zero-token `ML.TF_IDF` and `embeddinggemma-300m` `LOGISTIC_REG` students (`$458.26 -> $0.26` per `1M` rows), and [`Model-Free Production Monitoring & FinOps`](../../bigquery-ml/workflows/mlops_monitoring_finops/) for pairing `ML.VALIDATE_DATA_DRIFT` and `ML.METRICS` with typed `AI.AGG` incident triage and `gen_ai_stats` cost audits.
+
 ### Enrichment and multimodal
 
 | Workflow | Functions Used | What It Shows |
 |----------|---------------|---------------|
 | [Data Enrichment](data_enrichment/) | AI.GENERATE (Google Search grounding + output_schema), AI.PREDICT | Two ways to fill a gap: retrieve the answer from the web, or infer it from the rows you already have |
 | [Multimodal Analysis](multimodal_analysis/) | AI.EMBED, AI.SIMILARITY, AI.GENERATE | Embedding document images, finding near matches, and describing them |
+
+> **Cross-domain unstructured feature store:** See [`Unstructured Feature Store & Point-in-Time Embeddings`](../../bigquery-ml/workflows/unstructured_feature_store/) in `bigquery-ml` for combining timestamped `AI.EMBED` (`embeddinggemma-300m`) vectors and `AI.GENERATE` (`gemini-3.8-flash`) escalation signals with tabular telemetry via two-table `ML.ENTITY_FEATURES_AT_TIME` + `LEFT JOIN` (avoiding the `ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` silent empty-array wipe) into a `BOOSTED_TREE_CLASSIFIER` (`ROC-AUC 0.8318`, `PR-AUC 0.7498`).
 
 ---
 

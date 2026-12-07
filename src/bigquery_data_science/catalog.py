@@ -488,6 +488,63 @@ _MLOPS_MONITORING_FINOPS_KEYWORDS: tuple[str, ...] = (
     "gen_ai_stats audit",
 )
 
+_UNSTRUCTURED_FEATURE_STORE_KEYWORDS: tuple[str, ...] = (
+    "unstructured_feature_store",
+    "unstructured feature store",
+    "unstructured feature stores",
+    "unstructured feature table",
+    "unstructured feature history",
+    "unstructured features at time",
+    "point-in-time embedding",
+    "point-in-time embeddings",
+    "point in time embedding",
+    "point in time embeddings",
+    "pit_embeddings",
+    "pit embeddings",
+    "temporal embedding",
+    "temporal embeddings",
+    "embedding feature store",
+    "embedding_feature_store",
+    "empty-array wipe",
+    "empty array wipe",
+    "empty_array_wipe",
+    "empty-array overwrite",
+    "empty array overwrite",
+    "array_ignore_feature_nulls",
+)
+
+_TEMPORAL_FEATURE_STORE_SIGNALS: tuple[str, ...] = (
+    "entity_features_at_time",
+    "ml.entity_features_at_time",
+    "features_at_time",
+    "ml.features_at_time",
+    "ignore_feature_nulls",
+    "feature store",
+    "point-in-time",
+    "point in time",
+    "temporal leakage",
+    "temporal join",
+    "temporal joins",
+)
+
+_UNSTRUCTURED_FEATURE_SIGNALS: tuple[str, ...] = (
+    "ai.embed",
+    "embedding",
+    "embeddings",
+    "embeddinggemma",
+    "embeddinggemma-300m",
+    "array<float64>",
+    "empty array",
+    "unstructured",
+    "support note",
+    "support notes",
+    "support ticket",
+    "support tickets",
+    "text history",
+    "text features",
+    "ai.generate",
+)
+
 _RARE_EVENT_AI_SIGNALS: tuple[str, ...] = (
     "ai.predict",
     "ai.evaluate",
@@ -1620,6 +1677,90 @@ def _triage_mlops_monitoring_finops(query: str) -> TriageResult:
     )
 
 
+def _is_unstructured_feature_store_query(text: str) -> bool:
+    """Return True when `text` targets unstructured point-in-time feature assembly."""
+    if _matches_any(text, _UNSTRUCTURED_FEATURE_STORE_KEYWORDS):
+        return True
+    has_temporal = _matches_any(text, _TEMPORAL_FEATURE_STORE_SIGNALS)
+    has_unstructured = _matches_any(text, _UNSTRUCTURED_FEATURE_SIGNALS) or "array<float64>" in text
+    return has_temporal and has_unstructured
+
+
+def _triage_unstructured_feature_store(query: str) -> TriageResult:
+    """Build a triage result for unstructured point-in-time feature stores and embedding joins."""
+    return TriageResult(
+        query=query,
+        category=(
+            "Unstructured Point-in-Time Feature Store & Embedding Joins "
+            "(`bigquery-mlops` + `bigquery-ai` + `bigquery-ml`)"
+        ),
+        recommended_skill="bigquery-mlops",
+        recommended_skills=["bigquery-mlops", "bigquery-ai", "bigquery-ml"],
+        primary_options=[
+            (
+                "Unstructured featurization (`bigquery-ai` `AI.EMBED` + `AI.GENERATE`): "
+                "embed timestamped support notes or tickets with "
+                "`AI.EMBED(..., model => 'embeddinggemma-300m')` (`ARRAY<FLOAT64>`, zero "
+                "external connection) and extract structured escalation signals via "
+                "`AI.GENERATE(..., output_schema => ..., endpoint => 'gemini-3.8-flash')` "
+                "while auditing token spend in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`"
+            ),
+            (
+                "Two-table point-in-time feature assembly (`bigquery-mlops` "
+                "`unstructured_feature_store` + `ML.ENTITY_FEATURES_AT_TIME`): store "
+                "sparse tabular telemetry and timestamped unstructured text/embedding "
+                "features in separate tables, query each with "
+                "`ML.ENTITY_FEATURES_AT_TIME(..., ignore_feature_nulls => TRUE)`, and "
+                "`LEFT JOIN` both onto the label table on `(entity_id, feature_timestamp)` "
+                "to prevent both the `ARRAY<FLOAT64>` empty-array wipe and cold-start row drops"
+            ),
+            (
+                "Leak-free supervised training & serving parity (`bigquery-ml` "
+                "`BOOSTED_TREE_CLASSIFIER`, `xgboost_version = '2.1'`, "
+                "`data_split_method = 'NO_SPLIT'` on a deterministic `FARM_FINGERPRINT` "
+                "split): compare tabular-only, leaky latest-row (offline vs. production), "
+                "and honest point-in-time arms via `ML.EVALUATE` (cache off) + `ML.METRICS`, "
+                "then serve active entities from the same two tables via `ML.FEATURES_AT_TIME` "
+                "+ `ML.PREDICT`"
+            ),
+        ],
+        head_to_head=(
+            "BigQuery `ARRAY` columns cannot be `NULL` (missing values are empty arrays `[]`). "
+            "Putting `AI.EMBED` `ARRAY<FLOAT64>` vectors and sparse tabular telemetry into one "
+            "unified feature history table causes `ML.ENTITY_FEATURES_AT_TIME(..., "
+            "ignore_feature_nulls => TRUE)` to carry forward scalar columns while silently "
+            "overwriting earlier embeddings with `[]` on every non-text event row. Splitting "
+            "tabular and unstructured histories into two dedicated tables and `LEFT JOIN`ing "
+            "two `ML.ENTITY_FEATURES_AT_TIME` calls preserves earlier embeddings, keeps "
+            "cold-start entities with zero prior tickets, and blocks post-cutoff support notes "
+            "that leak under naive `GROUP BY` latest-row joins."
+        ),
+        prerequisites=(
+            "`AI.EMBED` (`model => 'embeddinggemma-300m'`), text-EUC `AI.GENERATE`, "
+            "`ML.ENTITY_FEATURES_AT_TIME`, `ML.FEATURES_AT_TIME`, `BOOSTED_TREE_CLASSIFIER`, "
+            "and `ML.METRICS` require no Cloud Resource Connection and no BigQuery Editions "
+            "reservation; `INFORMATION_SCHEMA.JOBS.gen_ai_stats` requires "
+            "`bigquery.jobs.listAll` (or `JOBS_BY_USER`)."
+        ),
+        next_steps=[
+            (
+                "Read walkthrough `skills/bigquery-ml/narrative/unstructured_feature_store.md` "
+                "(and companion `skills/bigquery-ml/narrative/feature_store_workflow.md`)"
+            ),
+            (
+                "Inspect Playbook 1 in "
+                "`skills/bigquery-data-science/reference/cross-skill-playbooks.md` and "
+                "`skills/bigquery-mlops/reference/feature-store-and-temporal-joins.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup ML.ENTITY_FEATURES_AT_TIME`, "
+                "`bigquery-data-science lookup ML.FEATURES_AT_TIME`, and "
+                "`bigquery-data-science lookup AI.EMBED`"
+            ),
+        ],
+    )
+
+
 def triage_task(
     query: str,
     skills_dir: Path | None = None,
@@ -1633,6 +1774,9 @@ def triage_task(
 
     if _matches_any(text, _MLOPS_MONITORING_FINOPS_KEYWORDS):
         return _triage_mlops_monitoring_finops(query)
+
+    if _is_unstructured_feature_store_query(text):
+        return _triage_unstructured_feature_store(query)
 
     if _matches_any(text, _GOVERNANCE_FINOPS_KEYWORDS):
         return TriageResult(
@@ -2062,7 +2206,8 @@ def triage_task(
                 ),
                 (
                     "Inspect `skills/bigquery-ml/reference/preprocessing-functions.md`, "
-                    "`skills/bigquery-ml/narrative/mlops_monitoring_finops.md`, and "
+                    "`skills/bigquery-ml/narrative/mlops_monitoring_finops.md`, "
+                    "`skills/bigquery-ml/narrative/unstructured_feature_store.md`, and "
                     "`skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
                 ),
                 "Run `bigquery-data-science lookup ML.ENTITY_FEATURES_AT_TIME`",
@@ -2231,6 +2376,14 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "gen_ai_stats_audit": "mlops_monitoring_finops",
         "drift_triage": "mlops_monitoring_finops",
         "mlops_monitoring_finops": "mlops_monitoring_finops",
+        "unstructured_feature_store": "unstructured_feature_store",
+        "unstructured_features": "unstructured_feature_store",
+        "point_in_time_embeddings": "unstructured_feature_store",
+        "pit_embeddings": "unstructured_feature_store",
+        "temporal_embeddings": "unstructured_feature_store",
+        "embedding_feature_store": "unstructured_feature_store",
+        "empty_array_wipe": "unstructured_feature_store",
+        "array_ignore_feature_nulls": "unstructured_feature_store",
     }
 )
 

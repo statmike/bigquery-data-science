@@ -11,7 +11,7 @@ To prevent context-window bloat while keeping 100% of syntax tables, empirical g
 - **Lens 1 (`SKILL.md`, < 500 lines)**: High-signal entry router, decision tree, 5 Canonical Skill Patterns (Router, Tool Wrapper, Generator, Reviewer, Inversion), and cross-cutting gotchas.
 - **Lens 2 (`reference/<bucket>.md`)**: Use-case decision guides (or the cross-domain prerequisite matrix `reference/namespace-matrix.md` in `bigquery-data-science`) with comparison tables, verified empirical gotchas, canonical SQL/BigFrames snippets, and links into Lens 3 and Lens 4. Files exceeding 100 lines open with a `Contents:` table of contents in the first 10 lines.
 - **Lens 3 (`syntax/<slug>.md` + `syntax/INDEX.md`, each card < 25 KB)**: Deterministic, per-statement syntax and option cards auto-sliced at `## ` (H2) boundaries from `bigquery-ml/reference/*.md` (93 cards) and `bigquery-ai/reference/*.md` (47 cards) via `bigquery-data-science sync-syntax`. Every card carries a clickable GitHub `Source:` blockquote linking back to its exact heading in the domain reference page.
-- **Lens 4 (`narrative/<topic>.md`, 115 walkthroughs)**: Complete, ceremony-stripped markdown walkthroughs extracted from all 66 `bigquery-ml` topic notebooks and 49 `bigquery-ai` topic notebooks via `bigquery-data-science convert-notebook`. Every narrative starts with a clickable GitHub provenance banner linking to the source `.ipynb` and companion `.sql` script.
+- **Lens 4 (`narrative/<topic>.md`, 116 walkthroughs)**: Complete, ceremony-stripped markdown walkthroughs extracted from all 67 `bigquery-ml` topic notebooks and 49 `bigquery-ai` topic notebooks via `bigquery-data-science convert-notebook`. Every narrative starts with a clickable GitHub provenance banner linking to the source `.ipynb` and companion `.sql` script.
 
 ```mermaid
 %%{init: {'flowchart': {'wrappingWidth': 360, 'nodeSpacing': 22, 'rankSpacing': 28}}}%%
@@ -38,7 +38,7 @@ flowchart TD
     subgraph L34["Lens 3 (Syntax Cards < 25 KB) & Lens 4 (Worked Narratives ~20 KB)"]
         direction LR
         L3["<b>Lens 3 — 140 Per-Statement Syntax Cards</b><br/>93 ML Cards · 47 AI Cards (&lt; 25 KB each)<br/>Auto-sliced at H2 boundaries via sync-syntax"]
-        L4["<b>Lens 4 — 115 Worked Walkthroughs</b><br/>66 ML Walkthroughs · 49 AI Walkthroughs<br/>Ceremony-stripped from .ipynb via sync-narratives"]
+        L4["<b>Lens 4 — 116 Worked Walkthroughs</b><br/>67 ML Walkthroughs · 49 AI Walkthroughs<br/>Ceremony-stripped from .ipynb via sync-narratives"]
         L3 --> L4
     end
 

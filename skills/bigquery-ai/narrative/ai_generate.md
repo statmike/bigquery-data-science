@@ -22,6 +22,8 @@
 
 **Featured in:** `workflows/content_analysis` (Content Analysis Pipeline) | `workflows/data_enrichment` (Data Enrichment) | `workflows/rag_pipeline` (RAG Pipeline) | `workflows/document_intelligence` (Document Intelligence) | `workflows/content_moderation` (Content Moderation) | `workflows/multimodal_analysis` (Multimodal Analysis) | `workflows/document_rag` (Document RAG Pipeline) | `workflows/metric_diagnostics` (Metric Diagnostics) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/claims_adjustment` (Insurance Claims Adjustment)
 
+**Cross-domain workflow:** `bigquery-ml/workflows/unstructured_feature_store` (Unstructured Feature Store & Point-in-Time Embeddings) — extracts typed escalation signals (`severity_score`, `mentions_cancellation_risk`, `topic`) on deduplicated support notes via `gemini-3.8-flash` (`output_schema`) and joins them point-in-time with tabular telemetry into a `BOOSTED_TREE_CLASSIFIER`.
+
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-generate) | `setup` (Setup guide)
 
 ---
