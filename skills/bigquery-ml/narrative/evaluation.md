@@ -23,6 +23,8 @@
 
 **Data:** [`bigquery-public-data.ml_datasets.penguins`](https://console.cloud.google.com/bigquery?p=bigquery-public-data&d=ml_datasets&t=penguins), split deterministically with `FARM_FINGERPRINT`, so the TRAIN/TEST membership is identical on every run and in every project — the same dataset used by `models/linear_regression` (Linear Regression).
 
+**Featured in:** `workflows/two_stage_fraud_cascade` (Two-Stage Rare-Event Fraud Cascade) — evaluates Stage-1 boosted trees, full-table `TabFM 1.1`, and the calibrated cascade on identical out-of-time rows without retraining or re-billing.
+
 **References:** `RESOURCES.md` (Full reference) | [`ML.METRICS`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-metrics) | [`ML.EVALUATE`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-evaluate) | `setup` (Setup guide)
 
 ---

@@ -21,6 +21,8 @@
 
 **Featured in:** `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection) | `workflows/metric_diagnostics` (Metric Diagnostics) | `workflows/data_enrichment` (Data Enrichment)
 
+**Cross-domain workflow:** `bigquery-ml/workflows/two_stage_fraud_cascade` (Two-Stage Rare-Event Fraud Cascade) — uses `AI.PREDICT` (`TabFM 1.1`) as a Stage-2 grey-zone re-ranker behind a BigQuery ML `BOOSTED_TREE_CLASSIFIER` filter.
+
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-predict) | `setup` (Setup guide)
 
 ---

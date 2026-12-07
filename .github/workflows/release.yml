@@ -24,16 +24,28 @@ jobs:
           GIT_TAG: ${{ github.ref_name }}
         run: |
           python3 - <<'PY'
-          import os, sys, tomllib
+          import os, re, sys, tomllib
           from pathlib import Path
 
           tag = os.environ["GIT_TAG"]
-          expected = tag.removeprefix("v")
-          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
-          if version != expected:
-              print(f"ERROR: git tag {tag!r} != pyproject.toml version {version!r}", file=sys.stderr)
+          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"][
+              "version"
+          ]
+          base_tag = f"v{version}"
+          if tag == base_tag:
+              print(f"Verified exact release tag {tag} matches pyproject.toml version {version}")
+          elif "rc" not in version and re.fullmatch(rf"{re.escape(base_tag)}rc[0-9]+", tag):
+              print(
+                  f"Verified release-candidate tag {tag} matches pyproject.toml base version "
+                  f"{version}"
+              )
+          else:
+              print(
+                  f"ERROR: git tag {tag!r} does not match pyproject.toml version {base_tag!r} "
+                  f"(or {base_tag}rcN)",
+                  file=sys.stderr,
+              )
               sys.exit(1)
-          print(f"Verified tag {tag} matches pyproject.toml version {version}")
           PY
 
       - name: Run full quality gate (lint, mypy, pytest, sweep)
@@ -44,9 +56,57 @@ jobs:
           uv run bigquery-data-science sweep
 
       - name: Build sdist & wheel and run isolated smoke test
+        env:
+          GIT_TAG: ${{ github.ref_name }}
         run: |
-          uv build
           bash scripts/check_install.sh
+          python3 - <<'PY'
+          import os, re, tomllib
+          from pathlib import Path
+
+          tag = os.environ["GIT_TAG"]
+          pyproject_path = Path("pyproject.toml")
+          pyproject_text = pyproject_path.read_text(encoding="utf-8")
+          version = tomllib.loads(pyproject_text)["project"]["version"]
+          if "rc" not in version and re.fullmatch(rf"v{re.escape(version)}rc[0-9]+", tag):
+              rc_ver = tag.removeprefix("v")
+              print(f"Stamping release-candidate version {rc_ver} for TestPyPI distribution build")
+              updated_pyproject, count = re.subn(
+                  rf'^(version\s*=\s*")({re.escape(version)})(")',
+                  rf"\g<1>{rc_ver}\g<3>",
+                  pyproject_text,
+                  count=1,
+                  flags=re.MULTILINE,
+              )
+              assert count == 1, f"Failed to stamp {rc_ver} in pyproject.toml"
+              pyproject_path.write_text(updated_pyproject, encoding="utf-8")
+              init_path = Path("src/bigquery_data_science/__init__.py")
+              init_text = init_path.read_text(encoding="utf-8")
+              updated_init, init_count = re.subn(
+                  rf'^(\s*__version__\s*=\s*")({re.escape(version)})(")',
+                  rf"\g<1>{rc_ver}\g<3>",
+                  init_text,
+                  count=1,
+                  flags=re.MULTILINE,
+              )
+              assert init_count == 1, f"Failed to stamp {rc_ver} in __init__.py"
+              init_path.write_text(updated_init, encoding="utf-8")
+          PY
+          uv build
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+
+          expected = os.environ["GIT_TAG"].removeprefix("v")
+          wheels = list(Path("dist").glob("*.whl"))
+          if not any(f"-{expected}-" in wheel.name for wheel in wheels):
+              print(
+                  f"ERROR: built wheel(s) {[w.name for w in wheels]} do not match {expected!r}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(f"Verified built distribution matches tag version {expected}")
+          PY
 
       - uses: actions/upload-artifact@v7
         with:

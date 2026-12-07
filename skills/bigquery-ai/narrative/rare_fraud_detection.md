@@ -21,7 +21,7 @@ This workflow builds an end-to-end, zero-training rare-event fraud detection pip
 
 **Functions used:** `functions/ai_predict` (`AI.PREDICT`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`)
 
-**Compare with BigQuery ML:** `bigquery-ml/workflows/anomaly_fraud_detection` (`anomaly_fraud_detection`) | `bigquery-ml/functions/exploration` (`exploration`) | `bigquery-ml/functions/evaluation` (`evaluation`)
+**Compare with BigQuery ML:** `bigquery-ml/workflows/anomaly_fraud_detection` (`anomaly_fraud_detection`) | `bigquery-ml/workflows/two_stage_fraud_cascade` (`two_stage_fraud_cascade`) | `bigquery-ml/functions/exploration` (`exploration`) | `bigquery-ml/functions/evaluation` (`evaluation`)
 
 **Launch stage:** `AI.PREDICT`, the TabFM branch of `AI.EVALUATE`, and `ML.METRICS` are in Preview; `AI.KEY_DRIVERS` and `ML.DESCRIBE_DATA` are GA.
 
@@ -1440,6 +1440,6 @@ Every metric below comes directly from this notebook's live BigQuery runs (`dev_
 
 Zero-training `TabFM 1.1` shines when a new fraud vector appears overnight, a schema changes weekly, or a team needs a calibrated baseline in a single SQL query without a training lifecycle. When scoring tens of millions of transactions per day on a stable schema, however, paying per-token inference on the `99%` of obviously clean transactions is unnecessary.
 
-In mature fraud systems, pair `TabFM 1.1` with trained BigQuery ML models in a **two-stage cascade**:
+In mature fraud systems, pair `TabFM 1.1` with trained BigQuery ML models in a **two-stage cascade** (implemented and benchmarked end-to-end on real card transactions in `bigquery-ml/workflows/two_stage_fraud_cascade` (`bigquery-ml/workflows/two_stage_fraud_cascade/`)):
 1. **Stage 1 (fast BigQuery ML filter, pure slot cost):** Train a supervised `bigquery-ml/models/boosted_tree_classifier` (`BOOSTED_TREE_CLASSIFIER`) or import a deep tabular model such as TabNet via `bigquery-ml/models/imported` (`IMPORTED` ONNX models) (see `bigquery-ml/workflows/anomaly_fraud_detection` (`bigquery-ml/workflows/anomaly_fraud_detection/`) for unsupervised vs. supervised credit-card fraud comparisons) to clear `99%` of routine traffic inside BigQuery at zero token spend.
 2. **Stage 2 (`TabFM 1.1` grey-zone re-ranker, ~`100x` lower token spend):** Route only the `Top 1%` grey-zone transactions to `AI.PREDICT(..., model => 'TabFM 1.1', n_ensembles => 4)` conditioned on the freshest labeled frauds (up to `80,000` rows), apply inline Bayes prior-odds adjustment, generate counterfactual reason codes on the highest-risk alerts, and track ongoing feature drift and calibration with `bigquery-ml/functions/evaluation` (`ML.METRICS`) and `bigquery-ml/functions/model_monitoring` (`model_monitoring`).

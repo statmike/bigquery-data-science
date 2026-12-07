@@ -66,7 +66,7 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     }
     assert by_name["bigquery-data-science"]["reference_count"] == 2
     assert by_name["bigquery-ml"]["syntax_count"] == 93
-    assert by_name["bigquery-ml"]["narrative_count"] == 62
+    assert by_name["bigquery-ml"]["narrative_count"] == 63
     assert by_name["bigquery-ai"]["syntax_count"] == 47
     assert by_name["bigquery-ai"]["narrative_count"] == 49
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -1550,6 +1550,190 @@ def test_review_sql_tabfm_model_and_n_ensembles_guardrails() -> None:
     )
 
 
+def test_review_sql_tabfm_double_billing_unpinned_model_and_auto_class_weights() -> None:
+    # 1. TABFM_DOUBLE_BILLING (WARNING): AI.PREDICT + tabular AI.EVALUATE in one script
+    double_billed = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1');\n"
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1');"
+    )
+    assert double_billed.ok is True
+    assert double_billed.error_count == 0
+    double_findings = [f for f in double_billed.findings if f.rule == "TABFM_DOUBLE_BILLING"]
+    assert len(double_findings) == 1
+    assert double_findings[0].severity == "WARNING"
+    assert "ML.METRICS" in double_findings[0].remediation
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in double_billed.findings)
+
+    # Single-function scripts must NOT trigger TABFM_DOUBLE_BILLING
+    predict_only = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1')"
+    )
+    assert not any(f.rule == "TABFM_DOUBLE_BILLING" for f in predict_only.findings)
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in predict_only.findings)
+
+    eval_only = review_sql(
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1')"
+    )
+    assert eval_only.findings == []
+
+    # TimesFM forecasting AI.EVALUATE alongside AI.PREDICT must NOT trigger
+    # TABFM_DOUBLE_BILLING or TABFM_UNPINNED_MODEL
+    timesfm_plus_tabfm_queries = (
+        (
+            "SELECT * FROM AI.PREDICT("
+            "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');\n"
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist_t, TABLE act_t, data_col => 'sales', timestamp_col => 'dt');"
+        ),
+        (
+            "SELECT * FROM AI.PREDICT("
+            "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');\n"
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist_t, TABLE act_t, horizon => 14, id_cols => ['store_id']);"
+        ),
+        (
+            "SELECT * FROM AI.PREDICT("
+            "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');\n"
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist_t, TABLE act_t, model => 'TimesFM 2.5', context_window => 512);"
+        ),
+    )
+    for mixed_query in timesfm_plus_tabfm_queries:
+        mixed_res = review_sql(mixed_query)
+        assert mixed_res.ok is True
+        mixed_rules = {f.rule for f in mixed_res.findings}
+        assert "TABFM_DOUBLE_BILLING" not in mixed_rules, mixed_query
+        assert "TABFM_UNPINNED_MODEL" not in mixed_rules, mixed_query
+
+    # Commented-out AI.EVALUATE alongside AI.PREDICT must NOT trigger TABFM_DOUBLE_BILLING
+    commented_eval = review_sql(
+        "-- SELECT * FROM AI.EVALUATE(TABLE train_t, TABLE test_t, label_col => 'y');\n"
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');"
+    )
+    assert not any(f.rule == "TABFM_DOUBLE_BILLING" for f in commented_eval.findings)
+
+    # 2. TABFM_UNPINNED_MODEL (INFO): AI.PREDICT or tabular AI.EVALUATE omitting model =>
+    unpinned_predict = review_sql(
+        "SELECT * FROM AI.PREDICT(TABLE train_t, TABLE pred_t, label_col => 'y')"
+    )
+    assert unpinned_predict.ok is True
+    unpinned_predict_finding = next(
+        f for f in unpinned_predict.findings if f.rule == "TABFM_UNPINNED_MODEL"
+    )
+    assert unpinned_predict_finding.severity == "INFO"
+    assert "TabFM 1.1" in unpinned_predict_finding.remediation
+
+    unpinned_tabfm_eval = review_sql(
+        "SELECT * FROM AI.EVALUATE(TABLE train_t, TABLE test_t, label_col => 'y')"
+    )
+    assert unpinned_tabfm_eval.ok is True
+    unpinned_eval_finding = next(
+        f for f in unpinned_tabfm_eval.findings if f.rule == "TABFM_UNPINNED_MODEL"
+    )
+    assert unpinned_eval_finding.severity == "INFO"
+    assert "TabFM 1.1" in unpinned_eval_finding.remediation
+
+    # Nested subquery column named `model` must not suppress TABFM_UNPINNED_MODEL
+    nested_col_unpinned = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "(SELECT model, x, y FROM train_t), TABLE pred_t, label_col => 'y')"
+    )
+    assert any(
+        f.rule == "TABFM_UNPINNED_MODEL" and f.severity == "INFO"
+        for f in nested_col_unpinned.findings
+    )
+
+    # Explicit TabFM 1.0 or TabFM 1.1 pin suppresses TABFM_UNPINNED_MODEL
+    pinned_1_0 = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0')"
+    )
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in pinned_1_0.findings)
+
+    # Standalone TimesFM AI.EVALUATE without model => must NOT trigger TABFM_UNPINNED_MODEL
+    timesfm_unpinned_eval = review_sql(
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE hist_t, TABLE act_t, data_col => 'sales', timestamp_col => 'dt', horizon => 30)"
+    )
+    assert timesfm_unpinned_eval.ok is True
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in timesfm_unpinned_eval.findings)
+
+    # 3. AUTO_CLASS_WEIGHTS_CALIBRATION (INFO): CREATE MODEL with auto_class_weights = TRUE
+    acw_positive_queries = (
+        (
+            "CREATE OR REPLACE MODEL `my_ds.fraud_bst`\n"
+            "OPTIONS(\n"
+            "  model_type = 'BOOSTED_TREE_CLASSIFIER',\n"
+            "  xgboost_version = '2.1',\n"
+            "  auto_class_weights = TRUE\n"
+            ") AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "CREATE MODEL IF NOT EXISTS `my_ds.fraud_lr`\n"
+            "OPTIONS (model_type='LOGISTIC_REG', AUTO_CLASS_WEIGHTS=true)\n"
+            "AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "CREATE TEMP MODEL tmp_clf\n"
+            "OPTIONS(\n"
+            "  model_type = 'LOGISTIC_REG',\n"
+            "  auto_class_weights\n  =\n  TrUe\n"
+            ") AS SELECT * FROM `my_ds.train`"
+        ),
+    )
+    for acw_sql in acw_positive_queries:
+        acw_res = review_sql(acw_sql)
+        assert acw_res.ok is True
+        acw_findings = [f for f in acw_res.findings if f.rule == "AUTO_CLASS_WEIGHTS_CALIBRATION"]
+        assert len(acw_findings) == 1, acw_sql
+        assert acw_findings[0].severity == "INFO"
+        assert "50/50" in acw_findings[0].message
+        assert "Brier" in acw_findings[0].message
+        assert "log_loss" in acw_findings[0].message
+        assert "logit(p_adj)" in acw_findings[0].remediation
+        assert "Platt" in acw_findings[0].remediation
+
+    # Multiple CREATE MODEL statements emit AUTO_CLASS_WEIGHTS_CALIBRATION once
+    multi_acw = review_sql(
+        "CREATE OR REPLACE MODEL m1 OPTIONS(model_type = 'LOGISTIC_REG', "
+        "auto_class_weights = TRUE) AS SELECT * FROM t;\n"
+        "CREATE OR REPLACE MODEL m2 OPTIONS(model_type = 'BOOSTED_TREE_CLASSIFIER', "
+        "xgboost_version = '2.1', auto_class_weights = TRUE) AS SELECT * FROM t;"
+    )
+    assert sum(1 for f in multi_acw.findings if f.rule == "AUTO_CLASS_WEIGHTS_CALIBRATION") == 1
+
+    # Negative / exclusion cases for AUTO_CLASS_WEIGHTS_CALIBRATION
+    acw_negative_queries = (
+        (
+            "CREATE OR REPLACE MODEL `my_ds.fraud_bst`\n"
+            "OPTIONS(\n"
+            "  model_type = 'BOOSTED_TREE_CLASSIFIER',\n"
+            "  xgboost_version = '2.1',\n"
+            "  auto_class_weights = FALSE\n"
+            ") AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "-- auto_class_weights = TRUE\n"
+            "CREATE OR REPLACE MODEL `my_ds.fraud_lr`\n"
+            "OPTIONS(model_type = 'LOGISTIC_REG') AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "SELECT 'auto_class_weights = TRUE' AS note "
+            "FROM `my_ds.cfg` WHERE auto_class_weights = TRUE"
+        ),
+    )
+    for clean_acw_sql in acw_negative_queries:
+        clean_acw_res = review_sql(clean_acw_sql)
+        assert not any(
+            f.rule == "AUTO_CLASS_WEIGHTS_CALIBRATION" for f in clean_acw_res.findings
+        ), clean_acw_sql
+
+
 def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None:
     general_fraud = triage_task("detect rare-event credit card fraud with extreme class imbalance")
     assert "Rare-Event Fraud" in general_fraud.category
@@ -1564,6 +1748,7 @@ def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None
     for expected_token in (
         "rare_fraud_detection",
         "anomaly_fraud_detection",
+        "two_stage_fraud_cascade",
         "AI.PREDICT",
         "AI.EVALUATE",
         "BOOSTED_TREE_CLASSIFIER",
@@ -1571,6 +1756,40 @@ def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None
         "logit(p_adj)",
     ):
         assert expected_token in general_text
+
+    cascade_triage = triage_task(
+        "two-stage fraud cascade for scoring 10 million rows with grey-zone re-ranking"
+    )
+    assert "Rare-Event Fraud" in cascade_triage.category
+    assert cascade_triage.recommended_skill == "bigquery-data-science"
+    assert set(cascade_triage.recommended_skills) >= {
+        "bigquery-data-science",
+        "bigquery-ml",
+        "bigquery-ai",
+        "bigquery-mlops",
+    }
+    cascade_text = cascade_triage.format_text()
+    assert "two_stage_fraud_cascade" in cascade_text
+    assert "rare_fraud_detection" in cascade_text
+    assert "anomaly_fraud_detection" in cascade_text
+
+    cascade_tabfm_scale = triage_task("two-stage cascade to cut TabFM token cost at scale")
+    assert "Rare-Event Fraud" in cascade_tabfm_scale.category
+    assert cascade_tabfm_scale.recommended_skill == "bigquery-data-science"
+    assert "two_stage_fraud_cascade" in cascade_tabfm_scale.format_text()
+
+    acw_cal_triage = triage_task(
+        "auto_class_weights calibration for imbalanced BOOSTED_TREE_CLASSIFIER"
+    )
+    assert "Rare-Event Fraud" in acw_cal_triage.category
+    assert acw_cal_triage.recommended_skill == "bigquery-ml"
+    assert "auto_class_weights = TRUE" in acw_cal_triage.format_text()
+
+    # Non-fraud two-stage retrieval/reranking must stay in Embeddings, Vector Search
+    retrieval_rerank = triage_task(
+        "two-stage retrieval and reranking with VECTOR_SEARCH and AI.RANK"
+    )
+    assert "Embeddings, Vector Search" in retrieval_rerank.category
 
     ai_prior_shift = triage_task(
         "recalibrate AI.PREDICT probabilities under Bayes prior-odds shift for rare fraud"
@@ -1611,7 +1830,14 @@ def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None
     )
     (ml_narrative_dir / "anomaly_fraud_detection.md").write_text(
         "# Anomaly / Fraud Detection\n\n"
-        "`PCA`, `AUTOENCODER`, `ML.DETECT_ANOMALIES`, and `BOOSTED_TREE_CLASSIFIER`.\n",
+        "`PCA`, `AUTOENCODER`, `ML.DETECT_ANOMALIES`, and `BOOSTED_TREE_CLASSIFIER` "
+        "with `auto_class_weights = TRUE` calibration.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "two_stage_fraud_cascade.md").write_text(
+        "# Two-Stage Rare-Event Fraud Cascade\n\n"
+        "Stage-1 `BOOSTED_TREE_CLASSIFIER` filter + Stage-2 `AI.PREDICT` "
+        "`TabFM 1.1` grey-zone re-ranker evaluated with `ML.METRICS`.\n",
         encoding="utf-8",
     )
 
@@ -1628,9 +1854,20 @@ def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None
         assert walkthrough["found"] is True, f"Expected alias {alias} to resolve"
         assert walkthrough["path"] == "bigquery-ai/narrative/rare_fraud_detection.md"
 
-    ml_walkthrough = get_walkthrough("anomaly_fraud", skills_dir=custom_skills)
-    assert ml_walkthrough["found"] is True
-    assert ml_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+    for ml_alias in ("anomaly_fraud", "auto_class_weights_calibration"):
+        ml_walkthrough = get_walkthrough(ml_alias, skills_dir=custom_skills)
+        assert ml_walkthrough["found"] is True, f"Expected alias {ml_alias} to resolve"
+        assert ml_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    for cascade_alias in (
+        "two_stage_fraud_cascade",
+        "two_stage_cascade",
+        "fraud_cascade",
+        "rare_event_cascade",
+    ):
+        cascade_walkthrough = get_walkthrough(cascade_alias, skills_dir=custom_skills)
+        assert cascade_walkthrough["found"] is True, f"Expected alias {cascade_alias} to resolve"
+        assert cascade_walkthrough["path"] == "bigquery-ml/narrative/two_stage_fraud_cascade.md"
 
     search_hits = search_catalog(
         "prior-odds recalibration Bayes AI.PREDICT",
@@ -1667,4 +1904,36 @@ def test_live_rare_fraud_detection_walkthrough_and_search() -> None:
     )
     assert any(
         hit.file_path == "bigquery-ai/narrative/rare_fraud_detection.md" for hit in search_hits
+    )
+
+
+def test_live_two_stage_fraud_cascade_walkthrough_and_search() -> None:
+    for topic in (
+        "two_stage_fraud_cascade",
+        "two_stage_cascade",
+        "fraud_cascade",
+        "rare_event_cascade",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/two_stage_fraud_cascade.md"
+        content = str(walkthrough["content"])
+        assert "BOOSTED_TREE_CLASSIFIER" in content
+        assert "AI.PREDICT" in content
+        assert "ML.METRICS" in content
+
+    cal_walkthrough = get_walkthrough("auto_class_weights_calibration")
+    assert cal_walkthrough["found"] is True
+    assert cal_walkthrough["skill"] == "bigquery-ml"
+    assert cal_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    search_hits = search_catalog(
+        "two-stage fraud cascade BOOSTED_TREE_CLASSIFIER AI.PREDICT",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/two_stage_fraud_cascade.md" for hit in search_hits
     )

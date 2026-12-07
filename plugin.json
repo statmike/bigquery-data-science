@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bigquery-data-science",
   "version": "0.14.0",
-  "description": "BigQuery ML, BigQuery AI, BigQuery MLOps, and 4-Lens Agent Skills for SQL and Python data science on Google Cloud: multi-skill task routing, prerequisite matrix, surgical syntax cards, and 108 live-verified walkthroughs.",
+  "description": "BigQuery ML, BigQuery AI, BigQuery MLOps, and 4-Lens Agent Skills for SQL and Python data science on Google Cloud: multi-skill task routing, prerequisite matrix, surgical syntax cards, and 112 live-verified walkthroughs.",
   "author": {
     "name": "Mike Henderson",
     "url": "https://github.com/statmike"

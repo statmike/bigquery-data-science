@@ -10,7 +10,7 @@
   "license": "Apache-2.0",
   "metadata": {
     "version": "0.14.0",
-    "description": "4-Lens progressive-disclosure skills distilled from 108 live-executed BigQuery ML and BigQuery AI notebooks."
+    "description": "4-Lens progressive-disclosure skills distilled from 112 live-executed BigQuery ML and BigQuery AI notebooks."
   },
   "plugins": [
     {

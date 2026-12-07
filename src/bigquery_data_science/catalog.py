@@ -318,6 +318,21 @@ _RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
     "fraudulent",
     "rare_fraud_detection",
     "anomaly_fraud_detection",
+    "two_stage_fraud_cascade",
+    "two_stage_cascade",
+    "fraud_cascade",
+    "rare_event_cascade",
+    "two-stage cascade",
+    "two stage cascade",
+    "2-stage cascade",
+    "2 stage cascade",
+    "fraud cascade",
+    "rare-event cascade",
+    "rare event cascade",
+    "grey zone",
+    "gray zone",
+    "grey-zone",
+    "gray-zone",
     "account takeover",
     "chargeback",
     "chargebacks",
@@ -339,6 +354,8 @@ _RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
     "oversampling",
     "stratified context",
     "auto_class_weights",
+    "auto_class_weights_calibration",
+    "platt scaling",
     "prior shift",
     "prior-shift",
     "prior odds",
@@ -388,18 +405,38 @@ _RARE_EVENT_AI_SIGNALS: tuple[str, ...] = (
 
 _RARE_EVENT_ML_SIGNALS: tuple[str, ...] = (
     "anomaly_fraud_detection",
+    "auto_class_weights_calibration",
     "ml.detect_anomalies",
     "boosted_tree",
     "boosted_tree_classifier",
     "xgboost",
     "logistic_reg",
     "auto_class_weights",
+    "platt scaling",
     "pca",
     "autoencoder",
     "create model",
     "unsupervised",
     "contamination",
     "onnx",
+)
+
+_RARE_EVENT_CASCADE_SIGNALS: tuple[str, ...] = (
+    "two_stage_fraud_cascade",
+    "two_stage_cascade",
+    "fraud_cascade",
+    "rare_event_cascade",
+    "two-stage cascade",
+    "two stage cascade",
+    "2-stage cascade",
+    "2 stage cascade",
+    "fraud cascade",
+    "rare-event cascade",
+    "rare event cascade",
+    "grey zone",
+    "gray zone",
+    "grey-zone",
+    "gray-zone",
 )
 
 _DRIVER_KEYWORDS: tuple[str, ...] = (
@@ -1155,9 +1192,18 @@ def _matches_any(text: str, keywords: Sequence[str]) -> bool:
 
 def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
     """Build a triage result for rare-event fraud and imbalanced classification."""
+    has_cascade_signal = _matches_any(text, _RARE_EVENT_CASCADE_SIGNALS)
     has_ai_signal = _matches_any(text, _RARE_EVENT_AI_SIGNALS)
     has_ml_signal = _matches_any(text, _RARE_EVENT_ML_SIGNALS)
-    if has_ai_signal and not has_ml_signal:
+    if has_cascade_signal:
+        primary_skill = "bigquery-data-science"
+        collaborating_skills = [
+            "bigquery-data-science",
+            "bigquery-ml",
+            "bigquery-ai",
+            "bigquery-mlops",
+        ]
+    elif has_ai_signal and not has_ml_signal:
         primary_skill = "bigquery-ai"
         collaborating_skills = ["bigquery-ai", "bigquery-ml", "bigquery-mlops"]
     elif has_ml_signal and not has_ai_signal:
@@ -1192,32 +1238,40 @@ def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
             (
                 "Trained supervised & unsupervised models (`bigquery-ml` "
                 "`anomaly_fraud_detection`): `BOOSTED_TREE_CLASSIFIER` "
-                "(`auto_class_weights = TRUE`, `xgboost_version = '2.1'`), `LOGISTIC_REG`, "
-                "imported `ONNX` models, or label-free `PCA` (fixed "
-                "`num_principal_components`) / `AUTOENCODER` + `ML.DETECT_ANOMALIES`"
+                "(`auto_class_weights = TRUE`, `xgboost_version = '2.1'`, plus Step 4 "
+                "inline SQL Bayes prior-odds recalibration to invert the `50/50` "
+                "reweighted prior), `LOGISTIC_REG`, imported `ONNX` models, or "
+                "label-free `PCA` (fixed `num_principal_components`) / `AUTOENCODER` + "
+                "`ML.DETECT_ANOMALIES`"
             ),
             (
-                "Model-free evaluation & two-stage production cascade (`bigquery-mlops` / "
-                "`bigquery-ml`): materialize predictions once and score `PR-AUC`, `Recall`, "
-                "and `Brier` with `ML.METRICS` after prior-odds recalibration; pair a fast "
-                "Stage-1 `bigquery-ml` filter with a Stage-2 `AI.PREDICT` grey-zone re-ranker"
+                "Two-stage production cascade & model-free evaluation (`bigquery-ml` "
+                "`two_stage_fraud_cascade` + `bigquery-mlops`): filter full streams with "
+                "a fast Stage-1 `BOOSTED_TREE_CLASSIFIER`, route only the ambiguous "
+                "grey zone (`Top 2%`–`5%`) to Stage-2 `AI.PREDICT` "
+                "(`model => 'TabFM 1.1'`) to cut token spend `20x`–`50x`, recalibrate "
+                "prior odds in SQL, and score `PR-AUC`, `Recall`, and `Brier` "
+                "deterministically with `ML.METRICS`"
             ),
         ],
         head_to_head=(
             "On extreme class imbalance (`< 0.1%` positives), naive uniform sampling starves "
             "`AI.PREDICT` of positives and raw probabilities reflect the downsampled context "
-            "rate `pi_ctx` rather than the live population rate `pi_pop`. Rank-only top-K "
-            "slicing is monotonic under prior shift, but fixed probability thresholds, "
-            "expected-loss cutoffs, Brier monitoring, and multi-model blending require exact "
-            "inline SQL Bayes prior-odds recalibration (`logit(p_adj) = logit(p_raw) - "
-            "logit(pi_ctx) + logit(pi_pop)`). Use `bigquery-ai` `AI.PREDICT` (`TabFM 1.1`, "
+            "rate `pi_ctx` (or `50/50` reweighted prior odds when `CREATE MODEL` sets "
+            "`auto_class_weights = TRUE`) rather than the live population rate `pi_pop`. "
+            "Rank-only top-K slicing is monotonic under prior shift, but fixed probability "
+            "thresholds, expected-loss cutoffs, Brier/log-loss monitoring, and multi-model "
+            "blending require exact inline SQL Bayes prior-odds recalibration "
+            "(`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`, which "
+            "simplifies to `logit(p_raw) + LN(pi_pop / (1 - pi_pop))` for `50/50` "
+            "`auto_class_weights = TRUE`). Use `bigquery-ai` `AI.PREDICT` (`TabFM 1.1`, "
             "with heavy-tail `LN(1.0 + GREATEST(CAST(col AS FLOAT64), 0.0))` conditioning) "
-            "for fast zero-training baselines and Stage-2 grey-zone re-ranking; use "
-            "`bigquery-ml` `BOOSTED_TREE_CLASSIFIER` (`auto_class_weights = TRUE`) when "
-            "scoring full high-volume streams (`> 80,000` training rows, `> 128` features, "
-            "or an exportable artifact), or `PCA`/`AUTOENCODER` + `ML.DETECT_ANOMALIES` when "
-            "ground-truth labels do not yet exist (supervised `BOOSTED_TREE` roughly triples "
-            "recall over unsupervised reconstruction on labeled fraud)."
+            "for fast zero-training baselines (`rare_fraud_detection`); use `bigquery-ml` "
+            "`BOOSTED_TREE_CLASSIFIER` (`auto_class_weights = TRUE`) or `PCA`/`AUTOENCODER` "
+            "+ `ML.DETECT_ANOMALIES` (`anomaly_fraud_detection`) for full high-volume or "
+            "unlabeled streams; and combine them in `two_stage_fraud_cascade` (Stage-1 "
+            "trained filter + Stage-2 `TabFM 1.1` grey-zone re-ranker) when scaling "
+            "multi-million-row streams where full-table foundation inference is too costly."
         ),
         prerequisites=(
             "Neither `AI.PREDICT` / `AI.EVALUATE` / `AI.KEY_DRIVERS` nor "
@@ -1225,12 +1279,14 @@ def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
             "`ML.METRICS` require a Cloud Resource Connection or Enterprise reservation. "
             "`AI.PREDICT` (`TabFM 1.1`) has active token-based pricing (`$0.05/1M` input, "
             "`$0.20/1M` output, scaling linearly with `n_ensembles` in `gen_ai_stats`), so "
-            "materialize predictions once and score with `ML.METRICS`."
+            "materialize predictions once and score with `ML.METRICS` (or restrict Stage-2 "
+            "TabFM scoring to the Stage-1 grey zone via `two_stage_fraud_cascade`)."
         ),
         next_steps=[
             (
-                "Read walkthroughs `skills/bigquery-ai/narrative/rare_fraud_detection.md` "
-                "and `skills/bigquery-ml/narrative/anomaly_fraud_detection.md`"
+                "Read walkthroughs `skills/bigquery-ai/narrative/rare_fraud_detection.md`, "
+                "`skills/bigquery-ml/narrative/anomaly_fraud_detection.md`, and "
+                "`skills/bigquery-ml/narrative/two_stage_fraud_cascade.md`"
             ),
             (
                 "Inspect `skills/bigquery-ai/reference/predictive-ai.md`, "
@@ -1815,6 +1871,10 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "class_imbalance": "rare_fraud_detection",
         "imbalanced_classification": "rare_fraud_detection",
         "anomaly_fraud": "anomaly_fraud_detection",
+        "auto_class_weights_calibration": "anomaly_fraud_detection",
+        "two_stage_cascade": "two_stage_fraud_cascade",
+        "fraud_cascade": "two_stage_fraud_cascade",
+        "rare_event_cascade": "two_stage_fraud_cascade",
     }
 )
 
@@ -2028,6 +2088,14 @@ _CREATE_MODEL_HANDLE_RE = re.compile(
     r"\bCREATE\s+(?:OR\s+REPLACE\s+)?MODEL\s+(?:IF\s+NOT\s+EXISTS\s+)?(`[^`]+`|[A-Za-z0-9_.-]+)",
     re.IGNORECASE,
 )
+_CREATE_MODEL_STMT_RE = re.compile(
+    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?MODEL\b",
+    re.IGNORECASE,
+)
+_AUTO_CLASS_WEIGHTS_TRUE_RE = re.compile(
+    r"\bauto_class_weights\s*=\s*TRUE\b",
+    re.IGNORECASE,
+)
 _GEMINI_EMB2_PIN_RE = re.compile(
     r"\b(?:endpoint|model)\s*(?:=>|=)\s*['\"]gemini-embedding-2['\"]",
     re.IGNORECASE,
@@ -2108,7 +2176,18 @@ _CHUNK_SIZE_MAX = 2000
 _TABFM_ENSEMBLES_MIN = 1
 _TABFM_ENSEMBLES_MAX = 32
 _TABFM_ENSEMBLES_DEFAULT = 4
-_TABFM_FUNCTIONS: tuple[str, ...] = ("AI.PREDICT", "AI.EVALUATE")
+_MODEL_ARG_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)",
+    re.IGNORECASE,
+)
+_TIMESFM_EVALUATE_ARG_RE = re.compile(
+    r"\b(?:horizon|data_col|timestamp_col|id_cols|context_window)\s*(?:=>|=)",
+    re.IGNORECASE,
+)
+_TIMESFM_MODEL_PIN_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)\s*['\"]\s*TimesFM\b",
+    re.IGNORECASE,
+)
 _TABFM_1_0_PIN_RE = re.compile(
     r"\bmodel\s*(?:=>|=)\s*(?P<quote>['\"])\s*TabFM 1\.0\s*(?P=quote)",
     re.IGNORECASE,
@@ -2471,27 +2550,94 @@ def _check_tabfm_call(
     return call_findings
 
 
+def _is_timesfm_evaluate_call(top_raw_args: str, top_masked_args: str) -> bool:
+    """Return True when an AI.EVALUATE call targets the TimesFM forecasting branch."""
+    return (
+        _TIMESFM_EVALUATE_ARG_RE.search(top_masked_args) is not None
+        or _TIMESFM_MODEL_PIN_RE.search(top_raw_args) is not None
+    )
+
+
 def _review_tabfm_calls(
     uncommented: str,
     masked: str,
     detected_symbols: Sequence[str],
 ) -> list[ReviewFinding]:
-    """Return TabFM n_ensembles findings for AI.PREDICT and AI.EVALUATE calls."""
+    """Return TabFM findings for AI.PREDICT and tabular AI.EVALUATE calls."""
     findings: list[ReviewFinding] = []
     seen_rules: set[str] = set()
+    predict_calls = (
+        _iter_top_level_call_arg_pairs(uncommented, masked, "AI.PREDICT")
+        if "AI.PREDICT" in detected_symbols
+        else []
+    )
+    evaluate_calls = (
+        _iter_top_level_call_arg_pairs(uncommented, masked, "AI.EVALUATE")
+        if "AI.EVALUATE" in detected_symbols
+        else []
+    )
+    tabfm_evaluate_calls = [
+        (top_raw_args, top_masked_args)
+        for top_raw_args, top_masked_args in evaluate_calls
+        if not _is_timesfm_evaluate_call(top_raw_args, top_masked_args)
+    ]
+
     call_entries = [
-        (function_name, top_raw_args, top_masked_args)
-        for function_name in _TABFM_FUNCTIONS
-        if function_name in detected_symbols
-        for top_raw_args, top_masked_args in _iter_top_level_call_arg_pairs(
-            uncommented, masked, function_name
-        )
+        ("AI.PREDICT", top_raw_args, top_masked_args)
+        for top_raw_args, top_masked_args in predict_calls
+    ] + [
+        ("AI.EVALUATE", top_raw_args, top_masked_args)
+        for top_raw_args, top_masked_args in tabfm_evaluate_calls
     ]
     for function_name, top_raw_args, top_masked_args in call_entries:
         for finding in _check_tabfm_call(function_name, top_raw_args, top_masked_args):
             if finding.rule not in seen_rules:
                 seen_rules.add(finding.rule)
                 findings.append(finding)
+
+    if predict_calls and tabfm_evaluate_calls:
+        findings.append(
+            ReviewFinding(
+                severity="WARNING",
+                rule="TABFM_DOUBLE_BILLING",
+                message=(
+                    "SQL script invokes both `AI.PREDICT` and tabular `AI.EVALUATE`; "
+                    "`AI.EVALUATE` does not reuse `AI.PREDICT` outputs and re-runs "
+                    "TabFM inference from scratch, paying TabFM token billing twice."
+                ),
+                remediation=(
+                    "Materialize `AI.PREDICT` outputs once into a table and score "
+                    "predictions deterministically with `ML.METRICS` instead of also "
+                    "calling tabular `AI.EVALUATE`."
+                ),
+            )
+        )
+
+    unpinned_tabfm_fns = [
+        fn_name
+        for fn_name, calls in (
+            ("AI.PREDICT", predict_calls),
+            ("AI.EVALUATE", tabfm_evaluate_calls),
+        )
+        if any(_MODEL_ARG_RE.search(top_masked) is None for _, top_masked in calls)
+    ]
+    if unpinned_tabfm_fns:
+        fn_label = " / ".join(f"`{fn_name}`" for fn_name in unpinned_tabfm_fns)
+        findings.append(
+            ReviewFinding(
+                severity="INFO",
+                rule="TABFM_UNPINNED_MODEL",
+                message=(
+                    f"Tabular {fn_label} call omits an explicit `model =>` argument; "
+                    "unpinned calls track the moving TabFM default version."
+                ),
+                remediation=(
+                    "Pin `model => 'TabFM 1.1'` (or `'TabFM 1.0'`) explicitly in "
+                    "production pipelines so behavior and token billing do not silently "
+                    "move when defaults advance."
+                ),
+            )
+        )
     return findings
 
 
@@ -2646,6 +2792,7 @@ def review_sql(
     emitted_gemma2_warn = False
     emitted_gemini4_warn = False
     emitted_parse_chunk_warn = False
+    emitted_auto_class_weights_info = False
     stmt_start = 0
     for sep_match in re.finditer(r";|$", masked):
         stmt_end = sep_match.start()
@@ -2781,6 +2928,36 @@ def review_sql(
                         ),
                     )
                 )
+
+        if (
+            not emitted_auto_class_weights_info
+            and _CREATE_MODEL_STMT_RE.search(stmt_masked) is not None
+            and any(
+                _AUTO_CLASS_WEIGHTS_TRUE_RE.search(opt_args) is not None
+                for opt_args in _iter_function_call_args(stmt_masked, "OPTIONS")
+            )
+        ):
+            emitted_auto_class_weights_info = True
+            findings.append(
+                ReviewFinding(
+                    severity="INFO",
+                    rule="AUTO_CLASS_WEIGHTS_CALIBRATION",
+                    message=(
+                        "`CREATE MODEL` sets `auto_class_weights = TRUE`; BigQuery ML "
+                        "preserves the 50/50 reweighted prior odds at `ML.PREDICT` time, "
+                        "inflating predicted probabilities, `Brier`, `log_loss`, and "
+                        "expected positive counts on imbalanced targets."
+                    ),
+                    remediation=(
+                        "Keep raw scores only for rank-order Top-K slicing; for "
+                        "calibrated probabilities, fixed thresholds, or expected-loss "
+                        "decisions, apply inline SQL Bayes prior-odds recalibration "
+                        "(`logit(p_adj) = logit(p_raw) + LN(pi_pop / (1 - pi_pop))`, "
+                        "since `logit(0.50) = 0`) or fit Platt scaling on a held-out "
+                        "calibration split."
+                    ),
+                )
+            )
 
         if (
             not emitted_parse_chunk_warn

@@ -9,6 +9,7 @@ An end-to-end multimodal Property & Casualty (P&C) insurance claims triage and a
 3. **Sub-classify domain perils** (`AI.CLASSIFY` branched by line of business) and route out-of-scope or ambiguous claims to **Human Specialist Review** (`AI.GENERATE`)
 4. **Grade type+subtype damage schemas & severity** (`AI.GENERATE` with `output_schema` + `AI.SCORE`) for Auto and Roof claims
 5. **Synthesize cohort adjuster dispatch plans** (`AI.AGG` with `output_schema`) across all `(claim_type, claim_subtype)` cohorts
+6. **Audit multimodal token spend** (`INFORMATION_SCHEMA.JOBS.gen_ai_stats`) across Steps 1–5 to quantify the downstream tokens avoided by the Step 1 quality gate
 
 **What this demonstrates:**
 - **Stopping garbage-in hallucinations before extraction**: Mobile claim uploads frequently include motion blur, pitch-dark night photos, extreme macro defocus, or accidental non-asset shots (paperwork/fingers over the lens). Gating with `AI.SCORE` + `AI.IF` diverts defective uploads to a **Claimant Re-Upload Queue** before downstream classification or schema extraction runs.
@@ -46,6 +47,7 @@ flowchart TD
 | **Step 3 — Conditional Sub-Classification** | `AI.CLASSIFY` (branched SQL) + `AI.GENERATE` | Sub-classify Auto (`collision_panel`, `glass_windshield`, `hail_dents`, `other_unclear`) and Roof (`wind_missing_shingles`, `hail_impact`, `tree_structural_impact`, `other_unclear`); divert `'other_unclear'` to **Human Specialist Review** | `18` evaluated $\to$ `2` routed to human (`16` auto-graded) |
 | **Step 4 — Type+Subtype Schema Grading** | `AI.GENERATE` (`output_schema`) + `AI.SCORE` | Extract line-of-business damage attributes and score severity (`1–10`) to assign SLA dispatch tiers (`Fast-Track Auto-Approve`, `Standard Adjuster Review`, `Urgent Field Inspector`) | `8` Auto + `8` Roof (`16` graded) |
 | **Step 5 — Adjuster Dispatch Rollup** | `AI.AGG` (`output_schema`) | Synthesize cohort-level adjuster dispatch plans and dominant damage patterns across all 6 `(claim_type, claim_subtype)` groups | `6` subtype cohorts summarized |
+| **Step 6 — Multimodal Token Spend Audit** | `INFORMATION_SCHEMA.JOBS.gen_ai_stats` | Audit per-stage `prompt_tokens`, `candidates_tokens`, and `thoughts_token_count` across recorded Step 1–5 jobs (`statement_type != 'SCRIPT'`) | `8` AI jobs audited |
 
 **Functions used:** `functions/ai_if` (`AI.IF`) | `functions/ai_score` (`AI.SCORE`) | `functions/ai_classify` (`AI.CLASSIFY`) | `functions/ai_generate` (`AI.GENERATE`) | `functions/ai_agg` (`AI.AGG`)
 
@@ -93,6 +95,7 @@ import pandas as pd
 
 client = bigquery.Client(project=PROJECT_ID)
 gcs = storage.Client(project=PROJECT_ID)
+job_ledger: dict[str, str] = {}
 pd.set_option('display.max_colwidth', 140)
 
 # Create the shared dataset (idempotent)
@@ -267,7 +270,7 @@ Before classifying damage or extracting structured schemas, every uploaded photo
 A photo passes the intake gate (`quality_gate_passed = TRUE`) only when **`quality_score >= 5.0 AND is_inspectable = TRUE`**.
 
 ```python
-client.query(f'''
+step1a_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_quality_gate` AS
 WITH scored AS (
   SELECT
@@ -305,7 +308,9 @@ SELECT
   is_inspectable,
   (quality_score >= 5.0 AND is_inspectable) AS quality_gate_passed
 FROM scored
-''').result()
+''')
+step1a_job.result()
+job_ledger['1a. Quality Gate (AI.SCORE + AI.IF)'] = step1a_job.job_id
 
 gate_eval_df = client.query(f'''
 SELECT
@@ -331,7 +336,7 @@ gate_eval_df
 Photos that fail Step 1 (`quality_gate_passed = FALSE`) are stopped immediately and routed to `workflow_claims_reupload_queue`. Using `AI.GENERATE` with a concise `output_schema`, we diagnose the exact photographic defect and generate friendly mobile-app retake instructions for the policyholder — and display the **4 stopped uploads** alongside their live `AI.SCORE`, `AI.IF`, and `AI.GENERATE` outputs.
 
 ```python
-client.query(f'''
+step1b_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_reupload_queue` AS
 SELECT
   claim_id,
@@ -359,7 +364,9 @@ FROM (
   FROM `{PROJECT_ID}.{DATASET_ID}.workflow_claims_quality_gate`
   WHERE NOT quality_gate_passed
 )
-''').result()
+''')
+step1b_job.result()
+job_ledger['1b. Re-Upload Guidance (AI.GENERATE)'] = step1b_job.job_id
 
 reupload_df = client.query(f'''
 SELECT
@@ -403,7 +410,7 @@ The 20 photos that pass the Step 1 quality gate advance to **Step 2**, where `AI
 Providing explicit `STRUCT(category, description)` boundaries ensures that clear photos of out-of-scope perils (such as a collapsed backyard fence or an indoor flooded basement utility room) are cleanly labeled `'unclassified'` rather than forced into `'auto'` or `'roof'`.
 
 ```python
-client.query(f'''
+step2_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_primary` AS
 SELECT
   claim_id,
@@ -430,7 +437,9 @@ SELECT
   ) AS claim_type
 FROM `{PROJECT_ID}.{DATASET_ID}.workflow_claims_quality_gate`
 WHERE quality_gate_passed = TRUE
-''').result()
+''')
+step2_job.result()
+job_ledger['2. Primary Classification (AI.CLASSIFY)'] = step2_job.job_id
 
 primary_summary_df = client.query(f'''
 SELECT
@@ -462,7 +471,7 @@ Now that Step 2 has separated `'auto'` and `'roof'` claims from `'unclassified'`
   - `'other_unclear'`: Other roof issue that does not fit missing wind shingles, hail impact bruises, or fallen tree impact (such as detached metal chimney flashing with intact shingles).
 
 ```python
-client.query(f'''
+step3a_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_subclassified` AS
 -- Branch 1: Auto Sub-Classification
 SELECT
@@ -542,7 +551,9 @@ SELECT
   'other_unclear' AS claim_subtype
 FROM `{PROJECT_ID}.{DATASET_ID}.workflow_claims_primary`
 WHERE claim_type = 'unclassified'
-''').result()
+''')
+step3a_job.result()
+job_ledger['3a. Conditional Sub-Classification (AI.CLASSIFY)'] = step3a_job.job_id
 
 subclass_summary_df = client.query(f'''
 SELECT
@@ -565,7 +576,7 @@ Claims classified as `'unclassified'` at Step 2 (`claim_007` collapsed fence, `c
 Below we visually inspect all **4 escalated edge-case photos** and validate our pipeline's Step 1, Step 2, and Step 3 decisions against `workflow_claims_manifest` across all 24 claims.
 
 ```python
-client.query(f'''
+step3b_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_human_review` AS
 SELECT
   claim_id,
@@ -601,7 +612,9 @@ FROM (
   FROM `{PROJECT_ID}.{DATASET_ID}.workflow_claims_subclassified`
   WHERE claim_type = 'unclassified' OR claim_subtype = 'other_unclear'
 )
-''').result()
+''')
+step3b_job.result()
+job_ledger['3b. Human Review Escalation (AI.GENERATE)'] = step3b_job.job_id
 
 human_review_df = client.query(f'''
 SELECT
@@ -688,7 +701,7 @@ The 16 verified Auto and Roof claims (`claim_type IN ('auto', 'roof') AND claim_
 
 ```python
 # Step 4a: Grade Auto Claims (workflow_claims_graded_auto)
-client.query(f'''
+step4a_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_graded_auto` AS
 WITH raw_auto AS (
   SELECT
@@ -744,7 +757,9 @@ SELECT
     ELSE 'Standard Adjuster Review'
   END AS sla_dispatch_tier
 FROM raw_auto
-''').result()
+''')
+step4a_job.result()
+job_ledger['4a. Auto Schema Grading & Severity (AI.GENERATE + AI.SCORE)'] = step4a_job.job_id
 
 auto_graded_df = client.query(f'''
 SELECT
@@ -784,7 +799,7 @@ auto_graded_df
 
 ```python
 # Step 4b: Grade Roof Claims (workflow_claims_graded_roof)
-client.query(f'''
+step4b_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_graded_roof` AS
 WITH raw_roof AS (
   SELECT
@@ -840,7 +855,9 @@ SELECT
     ELSE 'Standard Adjuster Review'
   END AS sla_dispatch_tier
 FROM raw_roof
-''').result()
+''')
+step4b_job.result()
+job_ledger['4b. Roof Schema Grading & Severity (AI.GENERATE + AI.SCORE)'] = step4b_job.job_id
 
 roof_graded_df = client.query(f'''
 SELECT
@@ -879,10 +896,10 @@ roof_graded_df
 ---
 ## Step 5 — Adjuster Dispatch Queue & Portfolio Summary (`AI.AGG`)
 
-Finally, **Step 5** uses `AI.AGG` with `output_schema` to aggregate the 16 graded claims by `(claim_type, claim_subtype)` into an executive dispatch plan for each damage cohort — combining exact SQL metrics (`COUNT(*)`, `AVG(severity_score)`, SLA tier counts) with `AI.AGG`'s cross-row synthesis of dominant damage patterns and adjuster staffing recommendations.
+**Step 5** uses `AI.AGG` with `output_schema` to aggregate the 16 graded claims by `(claim_type, claim_subtype)` into an executive dispatch plan for each damage cohort — combining exact SQL metrics (`COUNT(*)`, `AVG(severity_score)`, SLA tier counts) with `AI.AGG`'s cross-row synthesis of dominant damage patterns and adjuster staffing recommendations.
 
 ```python
-client.query(f'''
+step5_job = client.query(f'''
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.workflow_claims_dispatch_rollup` AS
 WITH unified_graded AS (
   SELECT
@@ -932,7 +949,9 @@ SELECT
   ) AS cohort_synthesis
 FROM unified_graded
 GROUP BY claim_type, claim_subtype
-''').result()
+''')
+step5_job.result()
+job_ledger['5. Cohort Dispatch Rollup (AI.AGG)'] = step5_job.job_id
 
 rollup_df = client.query(f'''
 SELECT
@@ -1008,10 +1027,108 @@ portfolio_df
 ```
 
 ---
+## Step 6 — Multimodal Token Spend Audit (`INFORMATION_SCHEMA.JOBS.gen_ai_stats`)
+
+Every BigQuery AI job records endpoint-level token usage in `region-<LOCATION>.INFORMATION_SCHEMA.JOBS.gen_ai_stats`. Filtering to the exact `job_id`s captured in Steps 1–5 with `WHERE statement_type != 'SCRIPT'` (to avoid double-counting multi-statement scripts) breaks out `prompt_tokens`, `candidates_tokens`, and reasoning `thoughts_token_count` for each stage.
+
+```python
+import time
+
+stage_items = {
+    '1a. Quality Gate (AI.SCORE + AI.IF)': f'{len(gate_eval_df)} photos',
+    '1b. Re-Upload Guidance (AI.GENERATE)': f'{len(reupload_df)} stopped photos',
+    '2. Primary Classification (AI.CLASSIFY)': f"{int(primary_summary_df['photo_count'].sum())} passed photos",
+    '3a. Conditional Sub-Classification (AI.CLASSIFY)': f"{int(primary_summary_df[primary_summary_df['claim_type'].isin(['auto', 'roof'])]['photo_count'].sum())} auto/roof photos",
+    '3b. Human Review Escalation (AI.GENERATE)': f'{len(human_review_df)} escalated photos',
+    '4a. Auto Schema Grading & Severity (AI.GENERATE + AI.SCORE)': f'{len(auto_graded_df)} auto photos',
+    '4b. Roof Schema Grading & Severity (AI.GENERATE + AI.SCORE)': f'{len(roof_graded_df)} roof photos',
+    '5. Cohort Dispatch Rollup (AI.AGG)': f'{len(rollup_df)} cohorts',
+}
+
+job_case = '\n'.join(f"    WHEN '{jid}' THEN '{stage}'" for stage, jid in job_ledger.items())
+job_in = ', '.join(f"'{jid}'" for jid in job_ledger.values())
+
+audit_sql = f'''
+SELECT
+  CASE job_id
+{job_case}
+  END AS pipeline_stage,
+  STRING_AGG(DISTINCT REGEXP_EXTRACT(es.endpoint, r'[^/]+$'), ', ' ORDER BY REGEXP_EXTRACT(es.endpoint, r'[^/]+$')) AS endpoints,
+  SUM((SELECT COALESCE(SUM(d.token_count), 0) FROM UNNEST(es.prompt_tokens_details) AS d)) AS prompt_tokens,
+  SUM((SELECT COALESCE(SUM(d.token_count), 0) FROM UNNEST(es.candidates_tokens_details) AS d)) AS candidates_tokens,
+  SUM(COALESCE(es.thoughts_token_count, 0)) AS thoughts_token_count
+FROM `region-{LOCATION.lower()}`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id IN ({job_in})
+  AND statement_type != 'SCRIPT'
+GROUP BY job_id, pipeline_stage
+ORDER BY pipeline_stage
+'''
+
+audit_df = pd.DataFrame()
+for _ in range(15):
+    time.sleep(2)
+    audit_df = client.query(audit_sql).to_dataframe()
+    if len(audit_df) >= len(job_ledger):
+        break
+
+audit_df.insert(1, 'items', audit_df['pipeline_stage'].map(stage_items))
+for col in ['prompt_tokens', 'candidates_tokens', 'thoughts_token_count']:
+    audit_df[col] = audit_df[col].fillna(0).astype(int)
+audit_df['total_tokens'] = (
+    audit_df['prompt_tokens'] + audit_df['candidates_tokens'] + audit_df['thoughts_token_count']
+)
+
+totals_row = pd.DataFrame([{
+    'pipeline_stage': 'TOTAL (Steps 1-5)',
+    'items': f'{len(gate_eval_df)} claims end-to-end',
+    'endpoints': '—',
+    'prompt_tokens': int(audit_df['prompt_tokens'].sum()),
+    'candidates_tokens': int(audit_df['candidates_tokens'].sum()),
+    'thoughts_token_count': int(audit_df['thoughts_token_count'].sum()),
+    'total_tokens': int(audit_df['total_tokens'].sum()),
+}])
+display_audit_df = pd.concat([audit_df, totals_row], ignore_index=True)
+
+# Quantify downstream classification + extraction tokens avoided by stopping failed photos at Step 1
+by_stage = audit_df.set_index('pipeline_stage')
+n_stopped = len(reupload_df)
+n_passed = int(primary_summary_df['photo_count'].sum())
+n_lob = int(primary_summary_df[primary_summary_df['claim_type'].isin(['auto', 'roof'])]['photo_count'].sum())
+n_graded = len(auto_graded_df) + len(roof_graded_df)
+
+step1b_total = int(by_stage.loc['1b. Re-Upload Guidance (AI.GENERATE)', 'total_tokens'])
+step2_per_photo = by_stage.loc['2. Primary Classification (AI.CLASSIFY)', 'total_tokens'] / n_passed
+step3a_per_photo = by_stage.loc['3a. Conditional Sub-Classification (AI.CLASSIFY)', 'total_tokens'] / n_lob
+step4_total = (
+    by_stage.loc['4a. Auto Schema Grading & Severity (AI.GENERATE + AI.SCORE)', 'total_tokens']
+    + by_stage.loc['4b. Roof Schema Grading & Severity (AI.GENERATE + AI.SCORE)', 'total_tokens']
+)
+step4_per_photo = step4_total / n_graded
+downstream_per_photo = step2_per_photo + step3a_per_photo + step4_per_photo
+avoided_downstream = int(round(n_stopped * downstream_per_photo))
+net_saved = avoided_downstream - step1b_total
+
+print('Step 6 Per-Stage Multimodal Token Spend (INFORMATION_SCHEMA.JOBS.gen_ai_stats):')
+display(display_audit_df)
+print(
+    f'Per-photo downstream spend (Steps 2 + 3a + 4): {downstream_per_photo:,.0f} tokens/photo '
+    f'(Step 2: {step2_per_photo:,.0f}, Step 3a: {step3a_per_photo:,.0f}, Step 4: {step4_per_photo:,.0f})'
+)
+print(
+    f'Step 1 quality gate stopped {n_stopped} defective photos: avoided ~{avoided_downstream:,} downstream '
+    f'classification/extraction tokens at a cost of {step1b_total:,} retake-guidance tokens '
+    f'(net ~{net_saved:,} tokens saved, plus zero hallucinated damage schemas).'
+)
+```
+
+Across all `8` BigQuery AI jobs in Steps 1–5, this run consumed `178,569` total tokens (`171,586` prompt tokens, `6,111` candidate tokens, and `872` reasoning `thoughts_token_count` from `gemini-3.8-flash` in Steps 1b and 4b). Each photo that advances through downstream classification and structured schema grading averages `5,886` tokens (`1,327` in Step 2, `1,388` in Step 3a, and `3,172` in Step 4), with Step 4 multimodal extraction accounting for more than half of that per-photo spend. Stopping the `4` defective uploads at Step 1 avoided roughly `23,546` downstream classification and extraction tokens at a cost of `5,591` retake-guidance tokens (a net saving of roughly `17,955` tokens, while preventing hallucinated damage schemas on uninspectable photos).
+
+---
 ## Key Takeaways & Production Patterns
 
 1. **Gate Multimodal Quality Before Extraction (`AI.SCORE` + `AI.IF`):**
-   - Combining a numeric clarity score (`AI.SCORE >= 5.0`) with a boolean asset-visibility check (`AI.IF`) stops uninspectable uploads at intake (`4/4` defective photos caught) and avoids hallucinated schema fields downstream.
+   - Combining a numeric clarity score (`AI.SCORE >= 5.0`) with a boolean asset-visibility check (`AI.IF`) stops uninspectable uploads at intake (`4/4` defective photos caught), avoids hallucinated schema fields downstream, and saved roughly `17,955` net multimodal tokens on this 24-photo batch (Step 6).
 2. **Use `STRUCT<category, description>` for Hierarchical `AI.CLASSIFY` Taxonomies:**
    - Passing descriptive `STRUCT(category, description)` definitions to `AI.CLASSIFY` lets you explicitly define what belongs in `'unclassified'` (Step 2) and `'other_unclear'` (Step 3), routing out-of-scope claims (`4/4` edge cases) to human specialists with an `AI.GENERATE` escalation brief.
 3. **Branch `AI.GENERATE(output_schema)` by Line of Business:**

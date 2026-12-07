@@ -11,7 +11,7 @@ To prevent context-window bloat while keeping 100% of syntax tables, empirical g
 - **Lens 1 (`SKILL.md`, < 500 lines)**: High-signal entry router, decision tree, 5 Canonical Skill Patterns (Router, Tool Wrapper, Generator, Reviewer, Inversion), and cross-cutting gotchas.
 - **Lens 2 (`reference/<bucket>.md`)**: Use-case decision guides (or the cross-domain prerequisite matrix `reference/namespace-matrix.md` in `bigquery-data-science`) with comparison tables, verified empirical gotchas, canonical SQL/BigFrames snippets, and links into Lens 3 and Lens 4. Files exceeding 100 lines open with a `Contents:` table of contents in the first 10 lines.
 - **Lens 3 (`syntax/<slug>.md` + `syntax/INDEX.md`, each card < 25 KB)**: Deterministic, per-statement syntax and option cards auto-sliced at `## ` (H2) boundaries from `bigquery-ml/reference/*.md` (93 cards) and `bigquery-ai/reference/*.md` (47 cards) via `bigquery-data-science sync-syntax`. Every card carries a clickable GitHub `Source:` blockquote linking back to its exact heading in the domain reference page.
-- **Lens 4 (`narrative/<topic>.md`, 111 walkthroughs)**: Complete, ceremony-stripped markdown walkthroughs extracted from all 62 `bigquery-ml` topic notebooks and 49 `bigquery-ai` topic notebooks via `bigquery-data-science convert-notebook`. Every narrative starts with a clickable GitHub provenance banner linking to the source `.ipynb` and companion `.sql` script.
+- **Lens 4 (`narrative/<topic>.md`, 112 walkthroughs)**: Complete, ceremony-stripped markdown walkthroughs extracted from all 63 `bigquery-ml` topic notebooks and 49 `bigquery-ai` topic notebooks via `bigquery-data-science convert-notebook`. Every narrative starts with a clickable GitHub provenance banner linking to the source `.ipynb` and companion `.sql` script.
 
 ```mermaid
 %%{init: {'flowchart': {'wrappingWidth': 360, 'nodeSpacing': 22, 'rankSpacing': 28}}}%%
@@ -38,7 +38,7 @@ flowchart TD
     subgraph L34["Lens 3 (Syntax Cards < 25 KB) & Lens 4 (Worked Narratives ~20 KB)"]
         direction LR
         L3["<b>Lens 3 — 140 Per-Statement Syntax Cards</b><br/>93 ML Cards · 47 AI Cards (&lt; 25 KB each)<br/>Auto-sliced at H2 boundaries via sync-syntax"]
-        L4["<b>Lens 4 — 111 Worked Walkthroughs</b><br/>62 ML Walkthroughs · 49 AI Walkthroughs<br/>Ceremony-stripped from .ipynb via sync-narratives"]
+        L4["<b>Lens 4 — 112 Worked Walkthroughs</b><br/>63 ML Walkthroughs · 49 AI Walkthroughs<br/>Ceremony-stripped from .ipynb via sync-narratives"]
         L3 --> L4
     end
 
@@ -100,8 +100,9 @@ When bumping versions across the repository:
 - [ ] Update the corresponding Lens 2 decision guide in `skills/<domain>/reference/<bucket>.md` (and `skills/bigquery-data-science/reference/namespace-matrix.md` if adding a new symbol).
 - [ ] Run `uv run bigquery-data-science sync-syntax` to regenerate Lens 3 syntax cards and `syntax/INDEX.md`.
 - [ ] Run `uv run bigquery-data-science sync-narratives` to regenerate Lens 4 narrative markdown files.
+- [ ] Run `uv run bigquery-data-science sanitize-notebooks --check` to verify zero hardcoded GCP project IDs or local credentials in committed notebooks.
 - [ ] Run `uv run bigquery-data-science manifest --all --version <version>` to refresh `skill.manifest.json`.
-- [ ] Run `uv run bigquery-data-science sweep` and confirm all 6 verification stages exit `0`.
+- [ ] Run `uv run bigquery-data-science sweep` and confirm all 7 verification stages exit `0`.
 
 #### Adopting or retiring a pinned model version (Monthly Model-Currency & API Behavior Check)
 - [ ] On every monthly audit, probe live BigQuery endpoints and upstream Vertex AI / BigQuery reference pages to verify the four `preferred_defaults` tiers in `skills/pinned-models.json`:

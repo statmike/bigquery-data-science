@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import struct
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -186,11 +189,58 @@ def test_ci_and_release_workflows_use_native_node24_actions() -> None:
     assert "pypa/gh-action-pypi-publish@release/v1" in release_text
 
 
+def test_release_workflow_tag_parity_accepts_rc_and_enforces_exact_prod() -> None:
+    release_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    match = re.search(
+        r"Verify git tag matches pyproject\.toml version.*?python3 - <<'PY'\n(.*?)\n\s*PY\b",
+        release_text,
+        re.DOTALL,
+    )
+    assert match is not None, "Could not locate tag-parity Python script in release.yml"
+    lines = match.group(1).splitlines()
+    indent = min(len(line) - len(line.lstrip()) for line in lines if line.strip())
+    script = "\n".join(line[indent:] if len(line) >= indent else line for line in lines)
+
+    version = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "version"
+    ]
+
+    for valid_tag in (f"v{version}", f"v{version}rc1", f"v{version}rc12"):
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=REPO_ROOT,
+            env={**os.environ, "GIT_TAG": valid_tag},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"Expected valid tag {valid_tag!r} to pass: {proc.stderr}"
+
+    for invalid_tag in (
+        version,
+        "v9.9.9",
+        "v9.9.9rc1",
+        f"v{version}rc",
+        f"v{version}-rc1",
+        f"v{version}a1",
+        f"v{version}rc1extra",
+    ):
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=REPO_ROOT,
+            env={**os.environ, "GIT_TAG": invalid_tag},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0, f"Expected invalid tag {invalid_tag!r} to fail"
+
+
 def test_all_109_notebooks_have_unified_kernelspec_and_clean_links() -> None:
     notebooks = sorted((REPO_ROOT / "bigquery-ml").rglob("*.ipynb")) + sorted(
         (REPO_ROOT / "bigquery-ai").rglob("*.ipynb")
     )
-    assert len(notebooks) == 115
+    assert len(notebooks) == 116
     leak_proj_num_re = re.compile(r"projects/[1-9]\d{10,12}/")
     v0110_executed = (
         "bigquery-ai/functions/ai_chunk_document/ai_chunk_document.ipynb",
@@ -206,6 +256,7 @@ def test_all_109_notebooks_have_unified_kernelspec_and_clean_links() -> None:
         "bigquery-ai/workflows/claims_adjustment/claims_adjustment.ipynb",
         "bigquery-ai/data/claims/generate.ipynb",
         "bigquery-ml/pipelines/bigquery_pipelines/bigquery_pipelines.ipynb",
+        "bigquery-ml/workflows/two_stage_fraud_cascade/two_stage_fraud_cascade.ipynb",
         "bigquery-ai/overview.ipynb",
     )
     for rel_nb in v0110_executed:

@@ -1,6 +1,6 @@
 {
   "_comment": "Allow list for `bigquery-data-science check-pinned-models` (also run by `bigquery-data-science sweep`). Keys are repo-relative project paths; `*` applies to every project, and `deprecated` maps retired model/endpoint literals to their recommended replacements for `review-sql`. A model or endpoint literal pinned anywhere in a project (notebook code cells, .sql, fenced code in markdown, .py) that is not listed in `*` or the project key fails the check.",
-  "updated": "2026-12-06",
+  "updated": "2026-12-07",
   "*": [
     "text-embedding-005",
     "text-multilingual-embedding-002",
@@ -36,7 +36,8 @@
     "translation-llm"
   ],
   "bigquery-ml": [
-    "TimesFM 2.5"
+    "TimesFM 2.5",
+    "TabFM 1.1"
   ],
   "preferred_defaults": {
     "flash": "gemini-3.8-flash",
