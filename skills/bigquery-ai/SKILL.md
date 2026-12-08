@@ -2,7 +2,7 @@
 name: bigquery-ai
 description: Use when calling Gemini, TimesFM, TabFM, EmbeddingGemma, Discovery Engine Reranker, Cloud Translation, or pre-trained Cloud AI services from BigQuery SQL or BigFrames — generation (AI.GENERATE*, AI.COUNT_TOKENS), managed scoring/classification/translation (AI.IF, AI.SCORE, AI.CLASSIFY, AI.AGG, AI.TRANSLATE), document parsing and chunking (AI.PARSE_DOCUMENT, AI.CHUNK_DOCUMENT), embeddings, vector/hybrid search, AI indexes, and reranking (AI.EMBED, AI.SIMILARITY, VECTOR_SEARCH, AI.SEARCH, CREATE AI INDEX, AI.RANK), forecasting/prediction (AI.FORECAST, AI.DETECT_ANOMALIES, AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS), and Cloud AI service models (ML.PROCESS_DOCUMENT, ML.TRANSLATE, ML.TRANSCRIBE).
 metadata:
-  version: "0.14.0"
+  version: "0.14.1"
 ---
 
 # BigQuery AI (`bigquery-ai`)
