@@ -7,17 +7,17 @@ Predict on a tabular dataset with **no model training**. BigQuery's Tabular Foun
 1. **Split** the Palmer Penguins dataset into train and test with a deterministic hash
 2. **Predict** a numeric target (`body_mass_g`) with `AI.PREDICT`
 3. **Predict** a categorical target (`sex`) with the same function and a different `label_col`
-4. **Score** both with `AI.EVALUATE`, which returns the same metric names `ML.EVALUATE` does
+4. **Score** both with `AI.EVALUATE`, which returns the same metric names `ML.EVALUATE` does, and benchmark `n_ensembles => 1` vs `4`
 5. **Find** where the model adds the least value with `AI.KEY_DRIVERS`, measured against a naive baseline
 6. **Narrate** a model card with `AI.GENERATE`
 
 **What this demonstrates:**
-- Zero-shot prediction: no `CREATE MODEL`, no connection, no endpoint, no training job
+- Zero-shot prediction: no `CREATE MODEL`, no connection, no endpoint, and no training job across the TabFM workflow (Steps 1–6)
 - Regression and classification from one function, distinguished only by the label column's type
 - `predicted_<label>_probs` — the per-class probabilities that come back with a classification
 - Framing "where is my model weak?" as a contribution-analysis question without making it circular
-- Repeatability and materialization: TabFM 1.1 produces bit-identical results across repeated runs, and Step 4 checks for drift while showing why materializing once still avoids double token billing and future silent model upgrades
-- An honest head-to-head against trained BigQuery ML models on the identical rows
+- Pinning `model => 'TabFM 1.1'`, benchmarking `n_ensembles => 1` vs `4` in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`, and materializing predictions once to avoid ensemble jitter and duplicate token billing
+- A controlled head-to-head against inline-trained BigQuery ML models (`LINEAR_REG` and `BOOSTED_TREE_REGRESSOR`) on the identical `FARM_FINGERPRINT` split
 
 **Functions used:** `functions/ai_predict` (`AI.PREDICT`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`) | `functions/ai_generate` (`AI.GENERATE`)
 
@@ -105,7 +105,7 @@ print(f'Connection {CONNECTION_ID} ready (SA: {sa})')
 
 TabFM is *in-context*: the training data is an argument to the query, not a stored artifact. There is no model object to create, so the only preparation this workflow needs is a clean train/test split.
 
-`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). TabFM 1.1 is bit-identical across repeated uncached runs on the same split, and Step 4 checks for any drift while showing why materializing once still avoids paying TabFM token billing twice and insulates downstream queries from future silent model upgrades. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to the one used by `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which is what makes the head-to-head at the end meaningful.
+`FARM_FINGERPRINT` gives a deterministic split — rerunning the notebook always partitions the same rows the same way, so every run trains on one fixed set and scores another (333 rows in, 239 train and 94 test). Pinning `model => 'TabFM 1.1'` makes runs far tighter than TabFM 1.0, though minor run-to-run ensemble drift can still occur. Step 4 checks for drift on this run and shows why materializing once avoids both jitter and paying TabFM token billing twice. The row filter (`body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')`) is deliberately identical to `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`), which makes the head-to-head at the end meaningful.
 
 `AI.PREDICT` accepts `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, and `BIGNUMERIC` columns only — no `DATE`, `TIMESTAMP`, `JSON`, `GEOGRAPHY`, `ARRAY`, or `STRUCT`. All seven penguin columns qualify as-is, so nothing needs casting or extracting here.
 
@@ -143,13 +143,13 @@ client.query(f"""
 ---
 ## Step 2 — Predict a numeric target with AI.PREDICT
 
-`AI.PREDICT` takes two relations — a **training** relation (features plus the label) and a **prediction** relation — and one named argument, `label_col`. Every column in the training relation other than the label is treated as a feature.
+`AI.PREDICT` takes two relations — a **training** relation (features plus the label) and a **prediction** relation — plus optional named arguments `label_col` (default `'label'`), `model` (`'TabFM 1.1'` default or `'TabFM 1.0'`), and `n_ensembles` (`[1, 32]`, default `4`, TabFM 1.1 only). Every column in the training relation other than the label is treated as a feature.
 
 The label column is allowed to be present in the prediction relation too. TabFM excludes it from the features and passes it straight through to the output, which is what lets us compute residuals below without inventing a join key.
 
 Because `body_mass_g` is `FLOAT64`, this is a regression. The output is every column of the prediction relation plus one new column, `predicted_body_mass_g`. Task selection is type-driven and implicit: there is no `task_type` argument, so a categorical label stored as `INT64` would silently be regressed. Cast that kind of label to `STRING` first.
 
-> **TabFM 1.1 scale, speed & active billing (`2026-11-23`).** TabFM 1.1 expands the in-context limits to **`80,000` sampled training rows** (up from the old `10,000`-row OOM ceiling), **`128` feature columns** (up from `50`), and `10` classes, while cutting interactive latency up to **50×** (`~1–2 seconds` per call vs `30–95 seconds` on TabFM 1.0). Token-based billing (`$0.05` / 1M input, `$0.20` / 1M output) has been active since `2026-11-17` and is logged per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'`.
+> **TabFM 1.1 scale, speed & active billing (`2026-11-23`).** TabFM 1.1 expands the in-context limits to **`80,000` sampled training rows** (up from the old `10,000`-row out-of-memory ceiling), **`128` feature columns** (up from `50`), and `10` classes, while cutting interactive latency up to **50×** (`~1–2 seconds` per call vs `30–95 seconds` on TabFM 1.0). Token-based billing (`$0.05` / 1M input, `$0.20` / 1M output) has been active since `2026-11-17`, scales linearly with `n_ensembles` (`[1, 32]`, default `4`, TabFM 1.1 only), and is logged per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'` (or `'TabFM-1.0'`).
 
 ```python
 query = f"""
@@ -158,7 +158,8 @@ SELECT *
 FROM AI.PREDICT(
   (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TRAIN'),
   (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST'),
-  label_col => 'body_mass_g'
+  label_col => 'body_mass_g',
+  model => 'TabFM 1.1'
 )
 """
 client.query(query).result()
@@ -189,7 +190,8 @@ SELECT *
 FROM AI.PREDICT(
   (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TRAIN'),
   (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST'),
-  label_col => 'sex'
+  label_col => 'sex',
+  model => 'TabFM 1.1'
 )
 """
 client.query(query).result()
@@ -211,7 +213,7 @@ client.query(f"""
 ---
 ## Step 4 — Score both predictions with AI.EVALUATE
 
-`AI.EVALUATE` has two mutually exclusive syntaxes. The forecasting form, used in `workflows/time_series_intelligence` (Time Series Intelligence), takes `data_col` and `timestamp_col` and scores a TimesFM forecast against actuals. The TabFM form takes the *same two relations you gave `AI.PREDICT`* plus `label_col`, re-runs the prediction internally, and returns one row of metrics chosen by the label's type:
+`AI.EVALUATE` has two mutually exclusive syntaxes. The forecasting form, used in `workflows/time_series_intelligence` (Time Series Intelligence), takes `data_col` and `timestamp_col` and scores a TimesFM forecast against actuals. The TabFM form takes the *same two relations you gave `AI.PREDICT`* plus `label_col` (and optional `model` and `n_ensembles`), re-runs the prediction internally, and returns one row of metrics chosen by the label's type:
 
 | Label type | Metrics returned |
 |---|---|
@@ -219,26 +221,30 @@ client.query(f"""
 | `STRING` | `precision`, `recall`, `accuracy`, `f1_score` — the first three macro-averaged across classes |
 | `BOOL` | the same four names, but scored as **binary**: `precision`, `recall` and `f1_score` describe the `TRUE` class alone, not an average. See `bigquery-ml/functions/evaluation` (Evaluation Without a Model), which measures the gap on one table. |
 
-Two things worth noticing. The regression names are **identical to `ML.EVALUATE`'s**, so the head-to-head at the end of this notebook lines up column for column — the metric *names* match, even though the evaluation samples do not. And the classification branch is thin: **no** `log_loss`, **no** `roc_auc`, **no** confusion matrix, and — unlike the forecasting branch — **no** `ai_evaluate_status` column at all. Four numbers, and threshold tuning is not something you can do with them.
+Two things worth noticing. The regression names are **identical to `ML.EVALUATE`'s**, so the controlled head-to-head at the end of this notebook lines up column for column on the exact same 94 test rows. And the classification branch is thin: **no** `log_loss`, **no** `roc_auc`, **no** confusion matrix, and — unlike the forecasting branch — **no** `ai_evaluate_status` column at all. Four numbers, and threshold tuning is not something you can do with them.
 
-`AI.EVALUATE` re-runs TabFM rather than reading the tables from Steps 2 and 3, so this cell pays TabFM token billing twice more. Whereas TabFM 1.0 showed ~1% run-to-run drift between `AI.PREDICT` and `AI.EVALUATE`, **TabFM 1.1** is dramatically more consistent (the `difference` column below checks whether any drift remains on this run). Even with TabFM 1.1's repeatability, materialize predictions once and score them with `bigquery-ml/functions/evaluation` (`ML.METRICS`) to get all six regression metrics or all four classification metrics at **zero additional TabFM token cost** and complete insulation from future silent model version upgrades.
+`AI.EVALUATE` re-runs TabFM rather than reading the tables from Steps 2 and 3, so this cell pays TabFM token billing twice more. Whereas TabFM 1.0 showed ~1% run-to-run drift between `AI.PREDICT` and `AI.EVALUATE`, **TabFM 1.1** is dramatically more consistent (the `difference` column below checks whether any drift remains on this run). Even with TabFM 1.1's tighter consistency and explicit `model => 'TabFM 1.1'` pinning, materialize predictions once and score them with `bigquery-ml/functions/evaluation` (`ML.METRICS`) to get all six regression metrics or all four classification metrics (plus sliced metrics or custom thresholds) at **zero additional TabFM token cost**.
 
 ```python
+NO_CACHE = bigquery.QueryJobConfig(use_query_cache=False)
+
 reg_metrics = client.query(f"""
   SELECT * FROM AI.EVALUATE(
     (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TRAIN'),
     (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST'),
-    label_col => 'body_mass_g'
+    label_col => 'body_mass_g',
+    model => 'TabFM 1.1'
   )
-""").to_dataframe()
+""", job_config=NO_CACHE).to_dataframe()
 
 clf_metrics = client.query(f"""
   SELECT * FROM AI.EVALUATE(
     (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TRAIN'),
     (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST'),
-    label_col => 'sex'
+    label_col => 'sex',
+    model => 'TabFM 1.1'
   )
-""").to_dataframe()
+""", job_config=NO_CACHE).to_dataframe()
 
 print('Regression (body_mass_g):')
 display(reg_metrics)
@@ -266,6 +272,89 @@ drift = pd.DataFrame([
 drift['difference'] = (drift['ai_evaluate_run'] - drift['step_2_3_tables']).round(4)
 print('Identical training and test relations, two separate TabFM runs:')
 display(drift)
+```
+
+### Tuning token spend: `n_ensembles => 1` vs `4`
+
+On `TabFM 1.1`, `n_ensembles` accepts integers in `[1, 32]` and defaults to `4` (passing `n_ensembles` to `'TabFM 1.0'` fails at query analysis time). Because billed input and output tokens in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` scale linearly with `n_ensembles`, lowering `n_ensembles` from `4` to `1` cuts token spend by `4x`.
+
+The cell below runs `AI.PREDICT(..., model => 'TabFM 1.1')` uncached (`use_query_cache=False`) at `n_ensembles => 1` and `4` on both targets, then reads real token counts from `INFORMATION_SCHEMA.JOBS.gen_ai_stats` (`WHERE statement_type != 'SCRIPT'`). On this `239`-train / `94`-test split, `n_ensembles => 1` billed `2,237` input and `94` output tokens (`1x`) versus `8,948` input and `376` output tokens (`4x`) at `n_ensembles => 4`, with virtually identical accuracy: mean absolute error (`MAE`) `241.15` vs `241.5` g, `R²` `0.857` vs `0.8569`, and `sex` accuracy `0.9149` at both settings.
+
+```python
+import time
+
+ens_records = []
+for task_label, label_col in [('body_mass_g (regression)', 'body_mass_g'), ('sex (classification)', 'sex')]:
+    for n_ens in (1, 4):
+        t0 = time.time()
+        job = client.query(f"""
+          SELECT *
+          FROM AI.PREDICT(
+            (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TRAIN'),
+            (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST'),
+            label_col => '{label_col}',
+            model => 'TabFM 1.1',
+            n_ensembles => {n_ens}
+          )
+        """, job_config=NO_CACHE)
+        pred_df = job.to_dataframe()
+        latency_s = round(time.time() - t0, 2)
+
+        if label_col == 'body_mass_g':
+            y_true = pred_df['body_mass_g'].astype(float)
+            y_pred = pred_df['predicted_body_mass_g'].astype(float)
+            mae = round(float((y_true - y_pred).abs().mean()), 2)
+            ss_res = float(((y_true - y_pred) ** 2).sum())
+            ss_tot = float(((y_true - y_true.mean()) ** 2).sum())
+            r2 = round(1.0 - ss_res / ss_tot, 4)
+            acc = '—'
+        else:
+            mae, r2 = '—', '—'
+            acc = round(float((pred_df['sex'] == pred_df['predicted_sex']).mean()), 4)
+
+        ens_records.append({
+            'task': task_label,
+            'n_ensembles': n_ens,
+            'job_id': job.job_id,
+            'latency_s': latency_s,
+            'mae': mae,
+            'r2': r2,
+            'accuracy': acc,
+        })
+
+job_in = ', '.join(f"'{r['job_id']}'" for r in ens_records)
+stats_sql = f"""
+  SELECT
+    job_id,
+    es.endpoint,
+    (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS input_tokens,
+    (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS output_tokens
+  FROM `region-{LOCATION.lower()}`.INFORMATION_SCHEMA.JOBS,
+    UNNEST(gen_ai_stats.endpoint_stats) AS es
+  WHERE job_id IN ({job_in})
+    AND statement_type != 'SCRIPT'
+    AND es.endpoint LIKE 'TabFM%'
+"""
+
+stats_df = pd.DataFrame()
+for _ in range(10):
+    time.sleep(2)
+    stats_df = client.query(stats_sql).to_dataframe()
+    if len(stats_df) >= len(ens_records):
+        break
+
+ens_df = pd.DataFrame(ens_records).merge(stats_df, on='job_id', how='left')
+base_in_by_task = ens_df.groupby('task')['input_tokens'].transform('min')
+ens_df['token_scale'] = ens_df.apply(
+    lambda r: f"{int(round(r['input_tokens'] / base_in_by_task.loc[r.name]))}x"
+    if pd.notna(r['input_tokens']) else '—',
+    axis=1,
+)
+
+display(ens_df[[
+    'task', 'n_ensembles', 'endpoint', 'latency_s', 'mae', 'r2', 'accuracy',
+    'input_tokens', 'output_tokens', 'token_scale'
+]])
 ```
 
 ---
@@ -456,41 +545,101 @@ print(df.iloc[0]['model_card'])
 ---
 ## Head-to-head: zero-shot TabFM vs trained BigQuery ML models
 
-This notebook never ran a `CREATE MODEL`. `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`) and `bigquery-ml/models/boosted_tree_regressor` (`bigquery-ml/models/boosted_tree_regressor/`) train on the identical table, label, and row filter, and their `ML.EVALUATE` output uses the same six column names `AI.EVALUATE` returns here.
+Steps 1–6 never ran a `CREATE MODEL`. To compare zero-shot `AI.PREDICT` against trained BigQuery ML models on **identical rows**, the cell below trains `LINEAR_REG` and `BOOSTED_TREE_REGRESSOR` (`xgboost_version = '2.1'`) inline on the exact `239`-row `FARM_FINGERPRINT` training split (`data_split_method = 'NO_SPLIT'`). It then scores both with `ML.EVALUATE` (`use_query_cache=False`) on the exact `94`-row test split.
 
-**This comparison is indicative, not controlled.** The two `bigquery-ml` figures are those notebooks' stored `ML.EVALUATE` output, which scores an `AUTO_SPLIT` holdout — a different set of rows than this notebook's deterministic `FARM_FINGERPRINT` 70/30 split. Same data, same label, same feature set, different evaluation sample (and TabFM has no model version-pinning parameter across future platform upgrades). Treat the gap as a direction, not a measurement — that is why the table below prints an `evaluated_on` column next to every number.
-
-The TabFM row is read straight out of the Step 4 `AI.EVALUATE` result, so the table always reports what this run actually produced rather than a figure typed in once.
+Both `CREATE OR REPLACE MODEL` jobs are submitted concurrently before calling `.result()`, so wall-clock training finishes in roughly one boosted-tree build instead of the sum. See `bigquery-ml/models/linear_regression` (`bigquery-ml/models/linear_regression/`) and `bigquery-ml/models/boosted_tree_regressor` (`bigquery-ml/models/boosted_tree_regressor/`) for the full model lifecycles (weights, feature importance, SHapley Additive exPlanations (SHAP) attributions, and export).
 
 ```python
-# bigquery-ml figures: the stored ML.EVALUATE output of those two notebooks (AUTO_SPLIT holdout).
-# TabFM figures: this run's AI.EVALUATE result, so this table cannot drift from the cells above.
-tabfm_mae = float(reg_metrics.iloc[0]['mean_absolute_error'])
-tabfm_r2 = float(reg_metrics.iloc[0]['r2_score'])
+import math
+
+# Submit both CREATE OR REPLACE MODEL jobs concurrently on the exact 239-row TRAIN split (NO_SPLIT)
+t_wall0 = time.time()
+lin_train_job = client.query(f"""
+  CREATE OR REPLACE MODEL `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_linear_reg`
+  OPTIONS(
+    model_type = 'LINEAR_REG',
+    input_label_cols = ['body_mass_g'],
+    data_split_method = 'NO_SPLIT'
+  ) AS
+  SELECT * EXCEPT(split)
+  FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split`
+  WHERE split = 'TRAIN'
+""", job_config=NO_CACHE)
+
+bt_train_job = client.query(f"""
+  CREATE OR REPLACE MODEL `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_boosted_tree`
+  OPTIONS(
+    model_type = 'BOOSTED_TREE_REGRESSOR',
+    xgboost_version = '2.1',
+    input_label_cols = ['body_mass_g'],
+    data_split_method = 'NO_SPLIT'
+  ) AS
+  SELECT * EXCEPT(split)
+  FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split`
+  WHERE split = 'TRAIN'
+""", job_config=NO_CACHE)
+
+lin_train_job.result()
+bt_train_job.result()
+concurrent_wall_s = round(time.time() - t_wall0, 1)
+
+lin_train_s = round((lin_train_job.ended - lin_train_job.started).total_seconds(), 1)
+bt_train_s = round((bt_train_job.ended - bt_train_job.started).total_seconds(), 1)
+
+# Score both trained models on the exact 94-row TEST split with cache disabled
+lin_eval = client.query(f"""
+  SELECT *
+  FROM ML.EVALUATE(
+    MODEL `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_linear_reg`,
+    (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST')
+  )
+""", job_config=NO_CACHE).to_dataframe().iloc[0]
+
+bt_eval = client.query(f"""
+  SELECT *
+  FROM ML.EVALUATE(
+    MODEL `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_boosted_tree`,
+    (SELECT * EXCEPT(split) FROM `{PROJECT_ID}.{DATASET_ID}.workflow_tabpred_split` WHERE split = 'TEST')
+  )
+""", job_config=NO_CACHE).to_dataframe().iloc[0]
+
+tabfm_row = reg_metrics.iloc[0]
+tabfm_mae = float(tabfm_row['mean_absolute_error'])
 
 rows = [
-    ('AI.PREDICT (TabFM, zero-shot)', 'FARM_FINGERPRINT 70/30 (this notebook)',
-     tabfm_mae, tabfm_r2, 'nothing - one query'),
-    ('LINEAR_REG (bq-ml)', 'AUTO_SPLIT holdout',
-     226.413652, 0.875223, 'a model object, training, retraining'),
-    ('BOOSTED_TREE_REGRESSOR (bq-ml)', 'AUTO_SPLIT holdout',
-     108.817581, 0.967942, 'a model object, training, hyperparameters'),
+    ('AI.PREDICT (TabFM 1.1, zero-shot)', 0.0, tabfm_row, 'nothing — one query'),
+    ('LINEAR_REG (BQML, inline)', lin_train_s, lin_eval, 'a model object, training, retraining'),
+    ('BOOSTED_TREE_REGRESSOR (BQML, inline)', bt_train_s, bt_eval, 'a model object, training, hyperparameters'),
 ]
+
 h2h = pd.DataFrame([{
-    'approach': a,
-    'evaluated_on': e,
-    'mae': round(m, 1),
-    'r2': round(r, 3),
-    'mae_vs_tabfm_pct': round(100 * (m - tabfm_mae) / tabfm_mae, 1),
-    'you_manage': y,
-} for a, e, m, r, y in rows])
+    'approach': approach,
+    'train_s': train_s,
+    'mae': round(float(m['mean_absolute_error']), 1),
+    'rmse': round(math.sqrt(float(m['mean_squared_error'])), 1),
+    'median_abs_err': round(float(m['median_absolute_error']), 1),
+    'r2': round(float(m['r2_score']), 3),
+    'mae_vs_tabfm_pct': round(100.0 * (float(m['mean_absolute_error']) - tabfm_mae) / tabfm_mae, 1),
+    'you_manage': manage,
+} for approach, train_s, m, manage in rows])
+
 display(h2h)
-print('mae_vs_tabfm_pct is negative where the trained model has the lower error.')
-print('Different evaluation samples - read it as a direction, not a measurement.')
+print(f'Concurrent BQML training wall time: {concurrent_wall_s}s (LINEAR_REG: {lin_train_s}s, BOOSTED_TREE_REGRESSOR: {bt_train_s}s)')
+print('All three approaches trained on the identical 239-row TRAIN split and scored on the identical 94-row TEST split.')
+print('mae_vs_tabfm_pct is negative where the trained model has lower error.')
 ```
 
-**Read the result honestly.** Zero-shot TabFM lands in the neighborhood of the trained linear model — the printed `mae_vs_tabfm_pct` says how close on this run — having done no training at all, which makes it an excellent first look: triage, exploration, and answering "is there any signal here?". The tuned boosted tree is in a different tier. Zero-shot is a starting point, not a replacement.
+**Read the controlled result honestly.** Evaluated out-of-sample on the identical `94`-row `FARM_FINGERPRINT` test split after training on the identical `239`-row training split, zero-shot `TabFM 1.1` (`MAE` `241.5` g, `R²` `0.857`) edges out `LINEAR_REG` (`MAE` `243.2` g, `R²` `0.856`, `+0.7%` MAE) and beats untuned `BOOSTED_TREE_REGRESSOR` (`MAE` `264.4` g, `R²` `0.824`, `+9.5%` MAE) with zero training job.
+
+Two practical factors explain why default boosting trails here despite shining on larger datasets. First, Palmer Penguins body mass is nearly linear in flipper length, species, and sex once categoricals are encoded. Second, with only `239` training rows, default depth-6 boosting (`learn_rate = 0.3`, `20` iterations) overfits without regularization or hyperparameter tuning. This also shows why a controlled split matters on small tables: when an input table has fewer than `500` rows, BigQuery ML's default `AUTO_SPLIT` uses all rows for training with no held-out split, so zero-argument `ML.EVALUATE` measures in-sample fit rather than generalization.
+
+| Dimension | `AI.PREDICT` (`TabFM 1.1`, zero-shot) | `LINEAR_REG` (BigQuery ML, `NO_SPLIT`) | `BOOSTED_TREE_REGRESSOR` (BigQuery ML, `NO_SPLIT`, defaults) |
+|---|---|---|---|
+| **Training time (inline)** | `0.0s` (in-context at query time) | `8.1s` | `269.2s` (`270.4s` concurrent wall time) |
+| **Holdout `MAE` / `RMSE` (`94` rows)** | `241.5` g / `299.7` g | `243.2` g (`+0.7%`) / `300.9` g | `264.4` g (`+9.5%`) / `332.1` g |
+| **Holdout `R²` / Median AE** | `0.857` / `179.2` g | `0.856` / `183.8` g | `0.824` / `241.1` g |
+| **Inference billing** | Per-call TabFM tokens (`2,237` in / `94` out at `n_ensembles => 1`; `4x` at `4`) | BigQuery slots only (reusable model object) | BigQuery slots only (reusable model object) |
+| **Explainability & export** | Contribution analysis (`AI.KEY_DRIVERS`); no stored model | Weights & p-values (`ML.WEIGHTS`, `ML.ADVANCED_WEIGHTS`), SavedModel export | Tree SHAP (`ML.EXPLAIN_PREDICT`, `ML.GLOBAL_EXPLAIN`), `ML.FEATURE_IMPORTANCE`, XGBoost `.ubj` export |
+| **Best for** | Instant zero-training baselines, small tables, or changing schemas up to `80,000` context rows | Fast, interpretable linear baselines and low-cost repeated batch scoring | Larger nonlinear tabular datasets where tuning, regularization, and reusable low-cost scoring pay off |
 
 There is no penguins classifier in `bigquery-ml` — `models/logistic_regression/` trains on `census_adult_income`, and every `bigquery-ml` model built on penguins is a regressor or unsupervised — so the `sex` classification in Step 3 has no counterpart to compare against.
-
-**When to reach for which.** `AI.PREDICT` when there is no model and you want an answer now, when the schema keeps changing, or when the dataset is small enough to pass in-context. `CREATE MODEL` when accuracy matters, when you need feature importance or explainability, or when you will score the same schema repeatedly and want each scoring run to be cheap.

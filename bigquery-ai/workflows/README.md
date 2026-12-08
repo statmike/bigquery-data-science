@@ -64,8 +64,11 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 | Workflow | Functions Used | What It Shows |
 |----------|---------------|---------------|
 | [Time Series Intelligence](time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested with `ML.METRICS`), flag anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain shifts by segment, and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
-| [Zero-Shot Tabular Prediction](tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, bit-identical, `80k` rows / `128` features) — no training step — scored, explained, and written up |
+| [Zero-Shot Tabular Prediction](tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with pinned `TabFM 1.1` (`80k` rows, `128` features, `n_ensembles => 1` vs. `4` latency and token cost), benchmarked head-to-head against `LINEAR_REG` and `BOOSTED_TREE_REGRESSOR` on identical `FARM_FINGERPRINT` splits (`MAE 241.5 g` vs. `243.2 g` and `264.4 g`), explained, and summarized |
+| [Rare-Event Fraud Detection](rare_fraud_detection/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS | Zero-training fraud detection under extreme class imbalance (`0.01%–0.025%` out-of-time rate) with `TabFM 1.1`: pairs stratified context sampling with inline SQL Bayes prior-odds recalibration, `LOG1P` tail scaling, a live `n_ensembles` token-cost sweep in `gen_ai_stats`, counterfactual reason codes, and two-stage cascade guidance |
 | [Metric Diagnostics](metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.GENERATE | Why a metric moved between two periods, where it projects next, and a plain-language narration of both |
+
+> **Cross-domain cascade:** See [`Two-Stage Rare-Event Fraud Cascade`](../../bigquery-ml/workflows/two_stage_fraud_cascade/) in `bigquery-ml` for a live hybrid architecture pairing a fast `BOOSTED_TREE_CLASSIFIER` Stage-1 filter with `AI.PREDICT` (`TabFM 1.1`) grey-zone re-ranking, reaching `0.7899` Precision-Recall AUC (`PR-AUC`) at `25.6x` lower live token spend.
 
 ### Classification, scoring, and summarization
 
@@ -75,7 +78,9 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 | [Content Moderation](content_moderation/) | AI.GENERATE_TABLE, AI.IF, AI.CLASSIFY, AI.SCORE, AI.GENERATE, AI.AGG (text + output_schema) | Flagging as a cheap first pass before the expensive per-row calls and structured queue triage |
 | [Log Analysis](log_analysis/) | AI.GENERATE_TABLE, AI.CLASSIFY, AI.SCORE, AI.AGG (text + output_schema), AI.EMBED, VECTOR_SEARCH | Triaging support tickets into prose and typed escalation structs, plus hybrid retrieval by error code — and the clearest measurement of how far up the ranking a lexical hit can lift a row, and why `top_k` decides whether you ever see it |
 | [Document Intelligence](document_intelligence/) | AI.CLASSIFY, AI.GENERATE, AI.SCORE, AI.AGG (text + output_schema) | Classify mixed documents, extract fields, score quality, and summarize into executive prose and typed portfolio audits |
-| [Insurance Claims Adjustment](claims_adjustment/) | AI.IF, AI.SCORE, AI.CLASSIFY, AI.GENERATE (output_schema), AI.AGG (output_schema) | Gate claimant photo quality (`AI.SCORE` + `AI.IF`), classify and sub-classify Auto and Roof claims (`AI.CLASSIFY`), route edge cases to human review, extract type-specific damage schemas (`AI.GENERATE`), and compile adjuster dispatch queues (`AI.AGG`) |
+| [Insurance Claims Adjustment](claims_adjustment/) | AI.IF, AI.SCORE, AI.CLASSIFY, AI.GENERATE (output_schema), AI.AGG (output_schema) | Five-stage multimodal claims funnel over claimant photos: gate image quality with `AI.SCORE` and `AI.IF`, classify Auto and Roof perils, route edge cases to human review, extract typed damage schemas, compile adjuster dispatch queues, and audit spend in `gen_ai_stats` (`178,569` tokens; early quality gate saves `~23,546` tokens on 4 rejected photos) |
+
+> **Cross-domain distillation & monitoring:** See [`Teacher-to-Student Distillation`](../../bigquery-ml/workflows/teacher_student_distillation/) in `bigquery-ml` for distilling `AI.CLASSIFY` teacher labels into zero-token `LOGISTIC_REG` students (`$458.26 -> $0.26` per `1M` rows), and [`Model-Free Production Monitoring & FinOps`](../../bigquery-ml/workflows/mlops_monitoring_finops/) for pairing `ML.VALIDATE_DATA_DRIFT` and `ML.METRICS` with typed `AI.AGG` incident triage and `gen_ai_stats` cost audits.
 
 ### Enrichment and multimodal
 
@@ -83,6 +88,8 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 |----------|---------------|---------------|
 | [Data Enrichment](data_enrichment/) | AI.GENERATE (Google Search grounding + output_schema), AI.PREDICT | Two ways to fill a gap: retrieve the answer from the web, or infer it from the rows you already have |
 | [Multimodal Analysis](multimodal_analysis/) | AI.EMBED, AI.SIMILARITY, AI.GENERATE | Embedding document images, finding near matches, and describing them |
+
+> **Cross-domain unstructured feature store:** See [`Unstructured Feature Store & Point-in-Time Embeddings`](../../bigquery-ml/workflows/unstructured_feature_store/) in `bigquery-ml` for joining timestamped `AI.EMBED` vectors and `AI.GENERATE` signals with tabular telemetry via two-table `ML.ENTITY_FEATURES_AT_TIME` and `LEFT JOIN` into a `BOOSTED_TREE_CLASSIFIER` (`ROC-AUC 0.8318`, `PR-AUC 0.7498`, avoiding silent `ARRAY<FLOAT64>` empty-array wipes).
 
 ---
 

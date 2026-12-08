@@ -17,9 +17,11 @@
 
 **The task type comes from the label column's type, not from an argument:** a `STRING` or `BOOL` label runs classification, and an `INT64`, `FLOAT64`, `NUMERIC`, or `BIGNUMERIC` label runs regression. A categorical label stored as `0`/`1` therefore runs as regression — cast it to `STRING` first. Example 6 runs one label both ways and prints what each call returns.
 
-**Preview (TabFM 1.1, verified 2026-12-01):** TabFM 1.1 supports up to 128 feature columns, 80,000 sampled training rows, and 10 classes, and returns in ~1–2 seconds. Feature and label columns must be `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, or `BIGNUMERIC`; `DATE`, `TIMESTAMP`, `BYTES`, `JSON`, `GEOGRAPHY`, `ARRAY`, and `STRUCT` are rejected. Repeated uncached calls produce bit-identical predictions (0 of 64 rows moved in example 7), though you should still materialize predictions into a table to avoid paying active TabFM token billing twice and to stay insulated from future silent model version upgrades. `NULL` feature handling remains undocumented; examples 5 through 8 verify the feature cap, column types, determinism, `NULL` features, scale, latency, and live token billing.
+**Preview (TabFM 1.1, verified 2026-12-06):** `AI.PREDICT` accepts optional `model => 'TabFM 1.1' | 'TabFM 1.0'` (default `'TabFM 1.1'`) and `n_ensembles => INT64` (`[1, 32]`, default `4`, TabFM 1.1 only). TabFM 1.1 supports up to 128 feature columns, 80,000 sampled training rows, and 10 classes, and returns in ~1–3 seconds. Feature and label columns must be `STRING`, `BOOL`, `INT64`, `FLOAT64`, `NUMERIC`, or `BIGNUMERIC`; `DATE`, `TIMESTAMP`, `BYTES`, `JSON`, `GEOGRAPHY`, `ARRAY`, and `STRUCT` are rejected. Repeated uncached calls still show slight run-to-run ensemble drift (59 of 64 rows differed by a mean of 2.4 g, max 10.0 g on a 4,121 g average in example 7); pin `model => 'TabFM 1.1'` explicitly and materialize predictions into a table so downstream joins stay reproducible and you do not pay active TabFM token billing twice. `NULL` feature handling remains undocumented; examples 5 through 9 verify the feature cap, column types, determinism, `NULL` features, scale, model pinning, `n_ensembles` tuning, latency, and live token billing.
 
-**Featured in:** `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/metric_diagnostics` (Metric Diagnostics) | `workflows/data_enrichment` (Data Enrichment)
+**Featured in:** `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection) | `workflows/metric_diagnostics` (Metric Diagnostics) | `workflows/data_enrichment` (Data Enrichment)
+
+**Cross-domain workflow:** `bigquery-ml/workflows/two_stage_fraud_cascade` (Two-Stage Rare-Event Fraud Cascade) — uses `AI.PREDICT` (`TabFM 1.1`) as a Stage-2 grey-zone re-ranker behind a BigQuery ML `BOOSTED_TREE_CLASSIFIER` filter.
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-predict) | `setup` (Setup guide)
 
@@ -67,7 +69,7 @@ pd.set_option('display.max_colwidth', None)
 ---
 ## Examples — SQL
 
-Progressive examples from simplest to most advanced. `AI.PREDICT(TRAINING_INPUT, PREDICTION_INPUT [, label_col => 'LABEL_COL'])` is a table-valued function, so it goes in `FROM`. It returns the prediction input's columns plus `predicted_<label>`, and for classification also `predicted_<label>_probs`.
+Progressive examples from simplest to most advanced. `AI.PREDICT(TRAINING_INPUT, PREDICTION_INPUT [, label_col => 'LABEL_COL'] [, model => 'TabFM 1.1' | 'TabFM 1.0'] [, n_ensembles => INT64])` is a table-valued function, so it goes in `FROM`. It returns the prediction input's columns plus `predicted_<label>`, and for classification also `predicted_<label>_probs`.
 
 ### Setup: A deterministic train/test split
 
@@ -417,9 +419,9 @@ display(
 
 ### 7. Determinism and `NULL` features — re-measured on TabFM 1.1
 
-On TabFM 1.0, repeated uncached calls drifted slightly (~1%) due to shuffled ensemble passes. On **TabFM 1.1** (default since `2026-11-23`), the cell below re-tests two identical calls with the query cache turned off (`use_query_cache=False`) — and measures **bit-identical predictions (`0` rows moved)** across runs!
+Repeated uncached calls on **TabFM 1.1** (default `n_ensembles = 4`) still drift slightly across runs — much smaller than TabFM 1.0's ~1% spread, but not bit-identical. The cell below runs two identical calls with the query cache turned off (`use_query_cache=False`) and measures how many rows move (`59` of `64` rows shifted by a mean of `2.4 g`, max `10.0 g`, on predictions averaging `4,121 g`).
 
-Even with TabFM 1.1's deterministic output, **still materialize predictions into a table** before joining or scoring downstream: `AI.PREDICT` bills TabFM tokens per call and has no version-pinning parameter (so a future silent model upgrade can change predictions on re-execution).
+Even with explicit `model => 'TabFM 1.1'` pinning (example 9), **materialize predictions into a table** before joining or scoring downstream so downstream metrics stay reproducible and you do not pay active TabFM token billing twice.
 
 `NULL` handling is undocumented as well, so the cell also reports how many holdout rows carry a missing feature value and confirms TabFM scores every one of them. A `NULL` in the *label* column is a separate matter — the split filters those rows out before training.
 
@@ -471,20 +473,20 @@ print(f'Holdout rows carrying a NULL feature: {len(null_feature)} — '
 
 **Size & latency (TabFM 1.1, launched `2026-11-23`):**
 - **Training rows:** Up to **`80,000` sampled training rows** (up from the old `10,000`-row OOM cliff on TabFM 1.0) and **`128` feature columns** (up from `50`).
-- **Latency:** Up to **50× faster** — interactive queries return in **`~1–2 seconds`** (vs `30–95 seconds` on TabFM 1.0), and a single BigQuery job can score millions of prediction rows.
+- **Latency:** Interactive queries return in **`~1–3 seconds`** (vs `~30–95 seconds` on TabFM 1.0), and a single BigQuery job can score millions of prediction rows.
 
 **Active token-based pricing (effective `2026-11-17`):** TabFM bills model tokens plus standard BigQuery slots or bytes processed for the non-inference parts of the query:
 - `input tokens = (train_rows * columns + predict_rows * (columns - 1)) * n_ensembles` at **`$0.05` / 1M input tokens**
 - `output tokens = predict_rows * n_ensembles` at **`$0.20` / 1M output tokens**
 
-Exact billed tokens are now directly observable per job in **`INFORMATION_SCHEMA.JOBS.gen_ai_stats`** under **`endpoint = 'TabFM-1.1'`**. The cell below runs both a **15,000-row × 60-feature** scale check (clearing both old TabFM 1.0 limits in ~2 seconds!) and inspects live `gen_ai_stats` on penguins to compare per-pass tokens against actual billed tokens (empirically showing **`n_ensembles = 4`**).
+Exact billed tokens are observable per job in **`INFORMATION_SCHEMA.JOBS.gen_ai_stats`** under **`endpoint = 'TabFM-1.1'`** (or `'TabFM-1.0'` when pinned). The cell below runs a **15,000-row × 60-feature** scale check past both legacy TabFM 1.0 limits and inspects its `gen_ai_stats` row; example 9 compares `TabFM 1.0` against `TabFM 1.1` across `n_ensembles` values.
 
 Note that `AI.EVALUATE` does not reuse an `AI.PREDICT` result — it runs TabFM inference again, so running both over one split pays TabFM tokens twice. Materialize `AI.PREDICT` once and score deterministically with `bigquery-ml/functions/evaluation` (`ML.METRICS`).
 
 ```python
 import time
 
-# 1. Scale & latency proof past old TabFM 1.0 limits: 15,000 training rows x 60 features
+# Scale & latency proof past old TabFM 1.0 limits: 15,000 training rows x 60 features
 cols_60 = ', '.join(f'MOD(n * {i+3} + {i}, 97) * 0.1 AS f_{i:02d}' for i in range(60))
 scale_sql = f"""
 SELECT * FROM AI.EVALUATE(
@@ -499,38 +501,119 @@ scale_df = scale_job.to_dataframe()
 print(f'TabFM 1.1 (15,000 train rows x 60 features) completed in {time.time() - t0:.2f}s')
 display(scale_df)
 
-# 2. Live token telemetry on penguins via INFORMATION_SCHEMA.JOBS.gen_ai_stats
-ping_sql = """
-WITH penguins AS (
-  SELECT p.*, MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
-  FROM `bigquery-public-data.ml_datasets.penguins` AS p
-  WHERE body_mass_g IS NOT NULL
-)
-SELECT predicted_body_mass_g
-FROM AI.PREDICT(
-  (SELECT * EXCEPT(split_bucket) FROM penguins WHERE split_bucket < 8),
-  (SELECT * EXCEPT(split_bucket, body_mass_g) FROM penguins WHERE split_bucket >= 8),
-  label_col => 'body_mass_g'
-)
-"""
-t0 = time.time()
-ping_job = client.query(ping_sql, job_config=bigquery.QueryJobConfig(use_query_cache=False))
-ping_rows = ping_job.to_dataframe()
-print(f'Penguins AI.PREDICT ({len(ping_rows)} holdout rows) completed in {time.time() - t0:.2f}s')
-
-time.sleep(2)
-stats_df = client.query(f"""
+# Inspect live billed tokens in INFORMATION_SCHEMA.JOBS.gen_ai_stats
+stats_sql = f"""
 SELECT
   es.endpoint,
   (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS billed_input_tokens,
   (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS billed_output_tokens
 FROM `region-us`.INFORMATION_SCHEMA.JOBS,
   UNNEST(gen_ai_stats.endpoint_stats) AS es
-WHERE job_id = '{ping_job.job_id}'
+WHERE job_id = '{scale_job.job_id}'
   AND statement_type != 'SCRIPT'
   AND es.endpoint LIKE 'TabFM%'
-""").to_dataframe()
+"""
+stats_df = pd.DataFrame()
+for _ in range(6):
+    time.sleep(2)
+    stats_df = client.query(stats_sql).to_dataframe()
+    if not stats_df.empty:
+        break
 display(stats_df)
+```
+
+### 9. Pinning `model` and tuning `n_ensembles`
+
+Two optional arguments select the TabFM version and ensemble size:
+
+- `model => 'TabFM 1.1' | 'TabFM 1.0'` (default `'TabFM 1.1'`): pins the model version explicitly so future default upgrades cannot change production predictions silently.
+- `n_ensembles => INT64` (`[1, 32]`, default `4`, **TabFM 1.1 only**): sets the number of ensemble passes averaged per prediction. Billed tokens scale linearly with `n_ensembles` (`1x`, `4x`, `8x`), so `n_ensembles => 1` cuts TabFM token spend to one quarter of the default. Passing `n_ensembles` with `model => 'TabFM 1.0'` fails at query analysis time with `Ensemble is not supported for model TabFM 1.0.`.
+
+The cell below runs the penguins regression split (`278` training rows × `7` columns + `64` prediction rows × `6` feature columns = `2,330` input tokens and `64` output tokens per pass) across `TabFM 1.0` and `TabFM 1.1` (`n_ensembles` `1`, default `4`, and `8`), comparing holdout MAE, RMSE, wall-clock latency, and `INFORMATION_SCHEMA.JOBS.gen_ai_stats` token counts, then checks the `TabFM 1.0` + `n_ensembles` error.
+
+```python
+import time
+
+base_sql = """
+WITH penguins AS (
+  SELECT
+    p.*,
+    FARM_FINGERPRINT(TO_JSON_STRING(p)) AS row_id,
+    MOD(ABS(FARM_FINGERPRINT(TO_JSON_STRING(p))), 10) AS split_bucket
+  FROM `bigquery-public-data.ml_datasets.penguins` AS p
+  WHERE body_mass_g IS NOT NULL
+),
+predictions AS (
+  SELECT *
+  FROM AI.PREDICT(
+    (SELECT * EXCEPT(row_id, split_bucket) FROM penguins WHERE split_bucket < 8),
+    (SELECT * EXCEPT(row_id, split_bucket, body_mass_g), row_id FROM penguins WHERE split_bucket >= 8),
+    label_col => 'body_mass_g'{extra_args})
+)
+SELECT
+  ROUND(AVG(ABS(pr.predicted_body_mass_g - h.body_mass_g)), 2) AS mae_g,
+  ROUND(SQRT(AVG(POW(pr.predicted_body_mass_g - h.body_mass_g, 2))), 2) AS rmse_g
+FROM predictions AS pr
+JOIN penguins AS h USING (row_id)
+"""
+
+configs = [
+    ('TabFM 1.0 (pinned)', ", model => 'TabFM 1.0'"),
+    ('TabFM 1.1 (n_ensembles=1)', ", model => 'TabFM 1.1', n_ensembles => 1"),
+    ('TabFM 1.1 (default / 4)', ", model => 'TabFM 1.1'"),
+    ('TabFM 1.1 (n_ensembles=8)', ", model => 'TabFM 1.1', n_ensembles => 8"),
+]
+
+no_cache = bigquery.QueryJobConfig(use_query_cache=False)
+runs = []
+for label, extra in configs:
+    t0 = time.time()
+    job = client.query(base_sql.format(extra_args=extra), job_config=no_cache)
+    row = job.to_dataframe().iloc[0]
+    runs.append({
+        'config': label,
+        'job_id': job.job_id,
+        'latency_s': round(time.time() - t0, 2),
+        'mae_g': float(row['mae_g']),
+        'rmse_g': float(row['rmse_g']),
+    })
+
+# Read billed tokens and endpoint per job from INFORMATION_SCHEMA.JOBS.gen_ai_stats
+id_list = ', '.join(f"'{r['job_id']}'" for r in runs)
+stats_sql = f"""
+SELECT
+  job_id,
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS billed_input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS billed_output_tokens
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id IN ({id_list})
+  AND statement_type != 'SCRIPT'
+  AND es.endpoint LIKE 'TabFM%'
+"""
+stats_df = pd.DataFrame()
+for _ in range(8):
+    time.sleep(2)
+    stats_df = client.query(stats_sql).to_dataframe()
+    if len(stats_df) >= len(runs):
+        break
+
+summary = pd.DataFrame(runs).merge(stats_df, on='job_id', how='left').drop(columns=['job_id'])
+base_in = int(summary['billed_input_tokens'].min())
+summary['token_scale'] = summary['billed_input_tokens'].apply(
+    lambda x: f'{int(round(x / base_in))}x' if pd.notna(x) else None
+)
+display(summary)
+
+# Analysis-time guard: n_ensembles is rejected on TabFM 1.0
+try:
+    client.query(
+        base_sql.format(extra_args=", model => 'TabFM 1.0', n_ensembles => 4"),
+        job_config=no_cache,
+    ).result()
+except Exception as e:
+    print('TabFM 1.0 + n_ensembles ->', str(e).splitlines()[0])
 ```
 
 ---
@@ -562,7 +645,7 @@ LIMIT 5
 ---
 ## Examples — BigFrames
 
-`bigframes.bigquery.ai.predict(training_df, prediction_df, *, label_col='label')` wraps `AI.PREDICT` natively over BigFrames DataFrames (available in `bigframes` 2.51.0+ alongside `bigframes.bigquery.ai.evaluate(..., label_col=...)`). You can also execute full `AI.PREDICT` SQL directly via `bpd.read_gbq_query()` when you want split logic or passthrough keys inside a single `WITH` query, as shown below.
+`bigframes.bigquery.ai.predict(training_df, prediction_df, *, label_col='label')` wraps `AI.PREDICT` natively over BigFrames DataFrames in `bigframes 2.51.0`, but only exposes `label_col` — neither `model` nor `n_ensembles` is supported in the wrapper yet. Use `%%bigquery` or `session.read_gbq_query()` / `bpd.read_gbq_query()` (as shown below) when pinning `model`, setting `n_ensembles`, or combining split logic and passthrough keys in a single `WITH` query.
 
 Note that `read_gbq_query()` re-materializes the result and does not preserve the query's `ORDER BY`, so the sort is reapplied on the DataFrame below rather than trusted from the SQL.
 
@@ -587,7 +670,8 @@ SELECT species, island, sex, predicted_body_mass_g
 FROM AI.PREDICT(
   (SELECT * EXCEPT(split_bucket) FROM penguins WHERE split_bucket < 8),
   (SELECT * EXCEPT(split_bucket, body_mass_g) FROM penguins WHERE split_bucket >= 8),
-  label_col => 'body_mass_g')
+  label_col => 'body_mass_g',
+  model => 'TabFM 1.1')
 ORDER BY predicted_body_mass_g DESC
 LIMIT 5
 """

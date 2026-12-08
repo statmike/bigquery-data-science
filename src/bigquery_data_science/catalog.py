@@ -313,6 +313,298 @@ _CAUSAL_KEYWORDS: tuple[str, ...] = (
     "propensity",
 )
 
+_RARE_EVENT_FRAUD_KEYWORDS: tuple[str, ...] = (
+    "fraud",
+    "fraudulent",
+    "rare_fraud_detection",
+    "anomaly_fraud_detection",
+    "two_stage_fraud_cascade",
+    "two_stage_cascade",
+    "fraud_cascade",
+    "rare_event_cascade",
+    "two-stage cascade",
+    "two stage cascade",
+    "2-stage cascade",
+    "2 stage cascade",
+    "fraud cascade",
+    "rare-event cascade",
+    "rare event cascade",
+    "grey zone",
+    "gray zone",
+    "grey-zone",
+    "gray-zone",
+    "account takeover",
+    "chargeback",
+    "chargebacks",
+    "rare event",
+    "rare-event",
+    "rare events",
+    "rare-events",
+    "class imbalance",
+    "extreme imbalance",
+    "severe imbalance",
+    "imbalanced",
+    "imbalance",
+    "minority class",
+    "ultra-rare",
+    "ultra rare",
+    "downsampled",
+    "downsampling",
+    "oversampled",
+    "oversampling",
+    "stratified context",
+    "auto_class_weights",
+    "auto_class_weights_calibration",
+    "prior shift",
+    "prior-shift",
+    "prior odds",
+    "prior-odds",
+    "base rate shift",
+    "base-rate shift",
+    "bayes recalibration",
+    "bayes adjustment",
+    "probability recalibration",
+    "recalibration",
+    "recalibrate",
+    "pr-auc",
+    "pr auc",
+    "precision-recall",
+    "precision recall",
+    "log-odds",
+    "log odds",
+    "logit",
+)
+
+_CALIBRATION_SPECIFIC_KEYWORDS: tuple[str, ...] = (
+    "probability_calibration",
+    "probability calibration",
+    "platt scaling",
+    "platt_scaling",
+    "platt calibration",
+    "platt calibrator",
+    "expected calibration error",
+    "ece",
+    "reliability curve",
+    "reliability_curve",
+    "reliability diagram",
+    "calibration curve",
+    "calibration plot",
+    "brier",
+    "brier score",
+    "brier_score",
+    "cost-sensitive",
+    "cost sensitive",
+    "cost_sensitive",
+    "threshold optimization",
+    "threshold_optimization",
+    "decision threshold",
+    "decision thresholds",
+    "optimal threshold",
+    "expected dollar loss",
+    "expected-dollar-loss",
+    "expected loss threshold",
+    "calibrate probabilities",
+    "calibrated probabilities",
+)
+
+_CALIBRATION_GENERIC_KEYWORDS: tuple[str, ...] = (
+    "calibration",
+    "calibrate",
+    "calibrated",
+)
+
+_DISTILLATION_KEYWORDS: tuple[str, ...] = (
+    "teacher_student_distillation",
+    "teacher-student distillation",
+    "teacher student distillation",
+    "teacher_student",
+    "teacher-student",
+    "teacher student",
+    "zero_shot_distillation",
+    "zero-shot distillation",
+    "zero shot distillation",
+    "zero-shot teacher",
+    "zero shot teacher",
+    "model distillation",
+    "knowledge distillation",
+    "distillation",
+    "distill",
+    "distilling",
+    "pseudo_labeling",
+    "pseudo-labeling",
+    "pseudo labeling",
+    "pseudo-label",
+    "pseudo label",
+    "pseudo-labels",
+    "pseudo labels",
+    "pseudolabel",
+    "pseudolabeling",
+    "bootstrap_labels",
+    "bootstrap labels",
+    "bootstrapping labels",
+    "label bootstrapping",
+    "label bootstrap",
+    "bootstrap training labels",
+    "teacher labels",
+    "teacher-labeled",
+    "teacher labeled",
+    "student model",
+    "trained student",
+    "sql student",
+    "embedding student",
+    "silver labels",
+    "weak supervision",
+)
+
+_MLOPS_MONITORING_FINOPS_KEYWORDS: tuple[str, ...] = (
+    "mlops_monitoring_finops",
+    "external_model_monitoring",
+    "external model monitoring",
+    "external model",
+    "external models",
+    "external vertex",
+    "vertex ai endpoint",
+    "cloud run model",
+    "outside bigquery",
+    "delayed label",
+    "delayed labels",
+    "delayed-label",
+    "delayed ground truth",
+    "delayed ground-truth",
+    "drift_triage",
+    "drift triage",
+    "drift incident triage",
+    "incident triage",
+    "model-free monitoring",
+    "model free monitoring",
+    "model-free drift",
+    "model free drift",
+    "logged predictions",
+    "inference logs",
+    "production inference logs",
+    "finops_audit",
+    "finops audit",
+    "gen_ai_stats_audit",
+    "gen_ai_stats audit",
+)
+
+_UNSTRUCTURED_FEATURE_STORE_KEYWORDS: tuple[str, ...] = (
+    "unstructured_feature_store",
+    "unstructured feature store",
+    "unstructured feature stores",
+    "unstructured feature table",
+    "unstructured feature history",
+    "unstructured features at time",
+    "point-in-time embedding",
+    "point-in-time embeddings",
+    "point in time embedding",
+    "point in time embeddings",
+    "pit_embeddings",
+    "pit embeddings",
+    "temporal embedding",
+    "temporal embeddings",
+    "embedding feature store",
+    "embedding_feature_store",
+    "empty-array wipe",
+    "empty array wipe",
+    "empty_array_wipe",
+    "empty-array overwrite",
+    "empty array overwrite",
+    "array_ignore_feature_nulls",
+)
+
+_TEMPORAL_FEATURE_STORE_SIGNALS: tuple[str, ...] = (
+    "entity_features_at_time",
+    "ml.entity_features_at_time",
+    "features_at_time",
+    "ml.features_at_time",
+    "ignore_feature_nulls",
+    "feature store",
+    "point-in-time",
+    "point in time",
+    "temporal leakage",
+    "temporal join",
+    "temporal joins",
+)
+
+_UNSTRUCTURED_FEATURE_SIGNALS: tuple[str, ...] = (
+    "ai.embed",
+    "embedding",
+    "embeddings",
+    "embeddinggemma",
+    "embeddinggemma-300m",
+    "array<float64>",
+    "empty array",
+    "unstructured",
+    "support note",
+    "support notes",
+    "support ticket",
+    "support tickets",
+    "text history",
+    "text features",
+    "ai.generate",
+)
+
+_RARE_EVENT_AI_SIGNALS: tuple[str, ...] = (
+    "ai.predict",
+    "ai.evaluate",
+    "ai.key_drivers",
+    "tabfm",
+    "n_ensembles",
+    "rare_fraud_detection",
+    "stratified context",
+    "prior shift",
+    "prior-shift",
+    "prior odds",
+    "prior-odds",
+    "base rate shift",
+    "base-rate shift",
+    "bayes",
+    "recalibration",
+    "recalibrate",
+    "logit",
+    "log-odds",
+    "log odds",
+    "zero-training",
+    "zero training",
+)
+
+_RARE_EVENT_ML_SIGNALS: tuple[str, ...] = (
+    "anomaly_fraud_detection",
+    "auto_class_weights_calibration",
+    "ml.detect_anomalies",
+    "boosted_tree",
+    "boosted_tree_classifier",
+    "xgboost",
+    "logistic_reg",
+    "auto_class_weights",
+    "platt scaling",
+    "pca",
+    "autoencoder",
+    "create model",
+    "unsupervised",
+    "contamination",
+    "onnx",
+)
+
+_RARE_EVENT_CASCADE_SIGNALS: tuple[str, ...] = (
+    "two_stage_fraud_cascade",
+    "two_stage_cascade",
+    "fraud_cascade",
+    "rare_event_cascade",
+    "two-stage cascade",
+    "two stage cascade",
+    "2-stage cascade",
+    "2 stage cascade",
+    "fraud cascade",
+    "rare-event cascade",
+    "rare event cascade",
+    "grey zone",
+    "gray zone",
+    "grey-zone",
+    "gray-zone",
+)
+
 _DRIVER_KEYWORDS: tuple[str, ...] = (
     "driver",
     "drivers",
@@ -1064,6 +1356,411 @@ def _matches_any(text: str, keywords: Sequence[str]) -> bool:
     )
 
 
+def _triage_rare_event_fraud(query: str, text: str) -> TriageResult:
+    """Build a triage result for rare-event fraud and imbalanced classification."""
+    has_cascade_signal = _matches_any(text, _RARE_EVENT_CASCADE_SIGNALS)
+    has_ai_signal = _matches_any(text, _RARE_EVENT_AI_SIGNALS)
+    has_ml_signal = _matches_any(text, _RARE_EVENT_ML_SIGNALS)
+    if has_cascade_signal:
+        primary_skill = "bigquery-data-science"
+        collaborating_skills = [
+            "bigquery-data-science",
+            "bigquery-ml",
+            "bigquery-ai",
+            "bigquery-mlops",
+        ]
+    elif has_ai_signal and not has_ml_signal:
+        primary_skill = "bigquery-ai"
+        collaborating_skills = ["bigquery-ai", "bigquery-ml", "bigquery-mlops"]
+    elif has_ml_signal and not has_ai_signal:
+        primary_skill = "bigquery-ml"
+        collaborating_skills = ["bigquery-ml", "bigquery-ai", "bigquery-mlops"]
+    else:
+        primary_skill = "bigquery-data-science"
+        collaborating_skills = [
+            "bigquery-data-science",
+            "bigquery-ai",
+            "bigquery-ml",
+            "bigquery-mlops",
+        ]
+
+    return TriageResult(
+        query=query,
+        category=(
+            "Rare-Event Fraud, Extreme Class Imbalance & Prior-Odds Recalibration "
+            "(`bigquery-ai` vs `bigquery-ml`)"
+        ),
+        recommended_skill=primary_skill,
+        recommended_skills=collaborating_skills,
+        primary_options=[
+            (
+                "Zero-training TabFM workflow (`bigquery-ai` `rare_fraud_detection`): "
+                "stratified `50/50` or all-positives context (`<= 80,000` rows, `<= 128` "
+                "features) + `AI.PREDICT` (`model => 'TabFM 1.1'`, `n_ensembles => 1..32`) "
+                "+ `AI.EVALUATE` + inline SQL Bayes prior-odds recalibration "
+                "(`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`) + "
+                "`AI.KEY_DRIVERS` on balanced alert slices"
+            ),
+            (
+                "Trained supervised & unsupervised models (`bigquery-ml` "
+                "`anomaly_fraud_detection`): `BOOSTED_TREE_CLASSIFIER` "
+                "(`auto_class_weights = TRUE`, `xgboost_version = '2.1'`, plus Step 4 "
+                "inline SQL Bayes prior-odds recalibration to invert the `50/50` "
+                "reweighted prior), `LOGISTIC_REG`, imported `ONNX` models, or "
+                "label-free `PCA` (fixed `num_principal_components`) / `AUTOENCODER` + "
+                "`ML.DETECT_ANOMALIES`"
+            ),
+            (
+                "Two-stage production cascade & model-free evaluation (`bigquery-ml` "
+                "`two_stage_fraud_cascade` + `bigquery-mlops`): filter full streams with "
+                "a fast Stage-1 `BOOSTED_TREE_CLASSIFIER`, route only the ambiguous "
+                "grey zone (`Top 2%`–`5%`) to Stage-2 `AI.PREDICT` "
+                "(`model => 'TabFM 1.1'`) to cut token spend `20x`–`50x`, recalibrate "
+                "prior odds in SQL, and score `PR-AUC`, `Recall`, and `Brier` "
+                "deterministically with `ML.METRICS`"
+            ),
+        ],
+        head_to_head=(
+            "On extreme class imbalance (`< 0.1%` positives), naive uniform sampling starves "
+            "`AI.PREDICT` of positives and raw probabilities reflect the downsampled context "
+            "rate `pi_ctx` (or `50/50` reweighted prior odds when `CREATE MODEL` sets "
+            "`auto_class_weights = TRUE`) rather than the live population rate `pi_pop`. "
+            "Rank-only top-K slicing is monotonic under prior shift, but fixed probability "
+            "thresholds, expected-loss cutoffs, Brier/log-loss monitoring, and multi-model "
+            "blending require exact inline SQL Bayes prior-odds recalibration "
+            "(`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`, which "
+            "simplifies to `logit(p_raw) + LN(pi_pop / (1 - pi_pop))` for `50/50` "
+            "`auto_class_weights = TRUE`). Use `bigquery-ai` `AI.PREDICT` (`TabFM 1.1`, "
+            "with heavy-tail `LN(1.0 + GREATEST(CAST(col AS FLOAT64), 0.0))` conditioning) "
+            "for fast zero-training baselines (`rare_fraud_detection`); use `bigquery-ml` "
+            "`BOOSTED_TREE_CLASSIFIER` (`auto_class_weights = TRUE`) or `PCA`/`AUTOENCODER` "
+            "+ `ML.DETECT_ANOMALIES` (`anomaly_fraud_detection`) for full high-volume or "
+            "unlabeled streams; and combine them in `two_stage_fraud_cascade` (Stage-1 "
+            "trained filter + Stage-2 `TabFM 1.1` grey-zone re-ranker) when scaling "
+            "multi-million-row streams where full-table foundation inference is too costly. "
+            "For dedicated 3-way split Platt scaling (`LOGISTIC_REG` on held-out `Cal` "
+            "logits), SQL quantile reliability curves, Expected Calibration Error (`ECE`), "
+            "and expected-dollar-loss threshold optimization, follow `probability_calibration`."
+        ),
+        prerequisites=(
+            "Neither `AI.PREDICT` / `AI.EVALUATE` / `AI.KEY_DRIVERS` nor "
+            "`BOOSTED_TREE_CLASSIFIER` / `PCA` / `AUTOENCODER` / `ML.DETECT_ANOMALIES` / "
+            "`ML.METRICS` require a Cloud Resource Connection or Enterprise reservation. "
+            "`AI.PREDICT` (`TabFM 1.1`) has active token-based pricing (`$0.05/1M` input, "
+            "`$0.20/1M` output, scaling linearly with `n_ensembles` in `gen_ai_stats`), so "
+            "materialize predictions once and score with `ML.METRICS` (or restrict Stage-2 "
+            "TabFM scoring to the Stage-1 grey zone via `two_stage_fraud_cascade`)."
+        ),
+        next_steps=[
+            (
+                "Read walkthroughs `skills/bigquery-ai/narrative/rare_fraud_detection.md`, "
+                "`skills/bigquery-ml/narrative/anomaly_fraud_detection.md`, "
+                "`skills/bigquery-ml/narrative/two_stage_fraud_cascade.md`, and "
+                "`skills/bigquery-ml/narrative/probability_calibration.md`"
+            ),
+            (
+                "Inspect `skills/bigquery-ai/reference/predictive-ai.md`, "
+                "`skills/bigquery-data-science/reference/cross-skill-playbooks.md`, and "
+                "`skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup AI.PREDICT`, "
+                "`bigquery-data-science lookup BOOSTED_TREE_CLASSIFIER`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
+def _triage_probability_calibration(query: str) -> TriageResult:
+    """Build a triage result for probability calibration and cost-sensitive thresholding."""
+    return TriageResult(
+        query=query,
+        category="Probability Calibration, Platt Scaling & Cost-Sensitive Decision Thresholding",
+        recommended_skill="bigquery-ml",
+        recommended_skills=["bigquery-ml", "bigquery-ai", "bigquery-mlops"],
+        primary_options=[
+            (
+                "Native BigQuery ML Platt scaling & SQL reliability audit (`bigquery-ml` "
+                "`probability_calibration`): strict 3-way chronological split "
+                "(`Train` / `Cal` / `Test` to avoid calibration leakage), closed-form "
+                "inline SQL Bayes prior-odds inversion (`logit(p_adj) = logit(p_raw) + "
+                "LN(pi_train / (1 - pi_train))`) for `auto_class_weights = TRUE`, "
+                "1-feature `LOGISTIC_REG` Platt scaling (`auto_class_weights = FALSE`, "
+                "`l2_reg = 0`) on held-out `Cal` logits, pure-SQL quantile reliability "
+                "curves, `Brier` score, and Expected Calibration Error (`ECE`)"
+            ),
+            (
+                "Cost-sensitive decision thresholding & queue capacity (`bigquery-ml` "
+                "`probability_calibration` + `ML.ROC_CURVE` + `ML.METRICS`): compare "
+                "default `0.50`, `F1`-optimal, Bayes expected-dollar-loss optimal "
+                "(`p* = C_FP / (C_FP + C_FN)`), and fixed Top-K review budgets to align "
+                "calibrated scores with asymmetric FP/FN business costs"
+            ),
+            (
+                "Imbalanced-fraud recalibration companions (`bigquery-ml` "
+                "`anomaly_fraud_detection` + `bigquery-ai` `rare_fraud_detection`): "
+                "inline SQL Bayes prior-odds recalibration for `BOOSTED_TREE_CLASSIFIER` "
+                "(`auto_class_weights = TRUE`) and stratified-context `AI.PREDICT` "
+                "(`TabFM 1.1`, `logit(p_adj) = logit(p_raw) - logit(pi_ctx) + "
+                "logit(pi_pop)`)"
+            ),
+        ],
+        head_to_head=(
+            "Rank-only Top-K slicing is invariant under monotonic score transforms, but "
+            "fixed probability cutoffs, Bayes expected-dollar-loss decisions "
+            "(`p* = C_FP / (C_FP + C_FN)`), `Brier` score, and `ECE` fail on uncalibrated "
+            "`auto_class_weights = TRUE` or downsampled scores. Closed-form inline SQL "
+            "Bayes prior-odds inversion fixes the `50/50` or context-rate intercept shift "
+            "with zero model fitting; native BigQuery ML Platt scaling (`LOGISTIC_REG` "
+            "with `auto_class_weights = FALSE` and `l2_reg = 0` on held-out `Cal` logits "
+            "— note `NORMAL_EQUATION` is `LINEAR_REG`-only) corrects both intercept and "
+            "sigmoid slope distortion. Always fit calibrators on a held-out `Cal` split, "
+            "never on `Train`, to prevent overfitting."
+        ),
+        prerequisites=(
+            "`BOOSTED_TREE_CLASSIFIER`, `LOGISTIC_REG`, `ML.PREDICT`, `ML.ROC_CURVE`, "
+            "and `ML.METRICS` run on standard on-demand BigQuery with no Cloud Resource "
+            "Connection and no Enterprise reservation."
+        ),
+        next_steps=[
+            (
+                "Read walkthrough `skills/bigquery-ml/narrative/probability_calibration.md` "
+                "(plus companions `skills/bigquery-ml/narrative/anomaly_fraud_detection.md` "
+                "and `skills/bigquery-ai/narrative/rare_fraud_detection.md`)"
+            ),
+            (
+                "Inspect `skills/bigquery-ml/reference/classification.md` and "
+                "`skills/bigquery-ml/reference/workflows-and-pipelines.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup LOGISTIC_REG`, "
+                "`bigquery-data-science lookup ML.ROC_CURVE`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
+def _triage_teacher_student_distillation(query: str) -> TriageResult:
+    """Build a triage result for zero-shot teacher-to-student distillation."""
+    return TriageResult(
+        query=query,
+        category=(
+            "Zero-Shot Teacher-to-Student Distillation & Label Bootstrapping "
+            "(`bigquery-ml` + `bigquery-ai`)"
+        ),
+        recommended_skill="bigquery-ml",
+        recommended_skills=["bigquery-ml", "bigquery-ai"],
+        primary_options=[
+            (
+                "Zero-shot foundation teacher (`bigquery-ai` `AI.CLASSIFY` / `AI.IF` / "
+                "`AI.SCORE`): sample a compact unlabeled `teacher_pool` inside a CTE "
+                "before calling `AI.CLASSIFY(..., endpoint => 'gemini-3.8-flash')` to "
+                "bootstrap training labels while measuring exact token spend in "
+                "`INFORMATION_SCHEMA.JOBS.gen_ai_stats`"
+            ),
+            (
+                "Zero-token SQL student (`bigquery-ml` `teacher_student_distillation`): "
+                "train a deterministic `LOGISTIC_REG` classifier with "
+                "`TRANSFORM(ML.TF_IDF(REGEXP_EXTRACT_ALL(LOWER(body), r'[a-z]{3,}'), "
+                "1000, 2) OVER())` strictly on teacher labels so full-table `ML.PREDICT` "
+                "inference runs at `$0.00` AI token cost"
+            ),
+            (
+                "In-BigQuery embedding student & gold holdout audit (`bigquery-ml` + "
+                "`bigquery-ai` `teacher_student_distillation`): train `LOGISTIC_REG` "
+                "(or `BOOSTED_TREE_CLASSIFIER`) over `AI.EMBED(..., model => "
+                "'embeddinggemma-300m')` vectors and evaluate Teacher vs. Student A vs. "
+                "Student B against a hidden gold holdout with `ML.METRICS`"
+            ),
+        ],
+        head_to_head=(
+            "Scoring `1M+` rows directly with `AI.CLASSIFY` scales linearly in Gemini "
+            "tokens and latency. Distilling teacher labels from a small `teacher_pool` "
+            "into a trained `bigquery-ml` student shifts full-table scoring to "
+            "deterministic BigQuery SQL slots: Student A (`ML.TF_IDF` + `LOGISTIC_REG`) "
+            "delivers `$0.00` AI inference token cost with inspectable feature weights, "
+            "while Student B (`AI.EMBED(..., model => 'embeddinggemma-300m')` + "
+            "`LOGISTIC_REG`) adds dense semantic representations without external Vertex "
+            "API fees. Keep a hidden human-verified gold holdout untouched by both "
+            "teacher labeling and student training and audit parity with `ML.METRICS`."
+        ),
+        prerequisites=(
+            "`AI.CLASSIFY` (text EUC), `AI.EMBED` (`model => 'embeddinggemma-300m'`, GA "
+            "BigQuery-native), `LOGISTIC_REG`, `ML.TF_IDF`, `ML.PREDICT`, and "
+            "`ML.METRICS` require no Enterprise reservation and no Cloud Resource "
+            "Connection for text EUC / BigQuery-native models."
+        ),
+        next_steps=[
+            "Read walkthrough `skills/bigquery-ml/narrative/teacher_student_distillation.md`",
+            (
+                "Inspect Playbook 2 in "
+                "`skills/bigquery-data-science/reference/cross-skill-playbooks.md` and "
+                "`skills/bigquery-ml/reference/workflows-and-pipelines.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup AI.CLASSIFY`, "
+                "`bigquery-data-science lookup AI.EMBED`, "
+                "`bigquery-data-science lookup ML.TF_IDF`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
+def _triage_mlops_monitoring_finops(query: str) -> TriageResult:
+    """Build a triage result for external-model monitoring, delayed labels, and FinOps audit."""
+    return TriageResult(
+        query=query,
+        category="External-Model Monitoring, Delayed-Label Evaluation & GenAI FinOps Triage",
+        recommended_skill="bigquery-mlops",
+        recommended_skills=["bigquery-mlops", "bigquery-ml", "bigquery-ai"],
+        primary_options=[
+            (
+                "Model-free drift gate (`bigquery-mlops` + `bigquery-ml` "
+                "`mlops_monitoring_finops`): run 3-argument table-native "
+                "`ML.VALIDATE_DATA_DRIFT` on baseline vs. production inference logs "
+                "with zero `MODEL` object required, paired with `ML.DESCRIBE_DATA` and "
+                "fixed-bin `ML.BUCKETIZE` range checks to catch single-outlier "
+                "10-bucket range-shift distortions"
+            ),
+            (
+                "Delayed ground-truth evaluation (`bigquery-mlops` + `bigquery-ml` "
+                "`mlops_monitoring_finops`): join logged predictions with arrived labels "
+                "into a materialized evaluation table (enforcing `BOOL` vs. `STRING` "
+                "label-type discipline) and score precision, recall, accuracy, and F1 "
+                "via `ML.METRICS` alongside SQL `Brier` calibration shift"
+            ),
+            (
+                "Typed incident triage & live GenAI FinOps audit (`bigquery-ai` + "
+                "`bigquery-mlops` `mlops_monitoring_finops`): feed structured drift "
+                "and `ML.METRICS` deltas into `AI.AGG(..., output_schema => ...)` "
+                "(`NOT NULL OPTIONS`) for grounded incident briefs, and audit actual "
+                "job token spend in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` "
+                "(`WHERE statement_type != 'SCRIPT'`, tracking `prompt_tokens`, "
+                "`candidates_tokens`, and `thoughts_token_count`)"
+            ),
+        ],
+        head_to_head=(
+            "Models served outside BigQuery (Vertex AI Endpoints, Cloud Run, GKE, or "
+            "third-party APIs) do not need a BigQuery `MODEL` object to use BigQuery "
+            "monitoring: 3-arg `ML.VALIDATE_DATA_DRIFT` and `ML.METRICS` operate "
+            "directly on logged inference and delayed-label tables. Because "
+            "`ML.VALIDATE_DATA_DRIFT` bins numeric columns across observed min/max, a "
+            "single extreme outlier can distort 10-bucket Jensen-Shannon divergence — "
+            "pair it with `ML.DESCRIBE_DATA` quantiles and fixed-bin `ML.BUCKETIZE` "
+            "checks. Synthesize drift/metric tables with typed `AI.AGG` so the LLM "
+            "never invents arithmetic, and audit spend in `gen_ai_stats` alongside "
+            "connection IAM isolation, daily token quotas, and reservation guardrails."
+        ),
+        prerequisites=(
+            "`ML.VALIDATE_DATA_DRIFT`, `ML.DESCRIBE_DATA`, `ML.BUCKETIZE`, and "
+            "`ML.METRICS` are model-free SQL functions requiring no connection and no "
+            "reservation; text-EUC `AI.AGG` requires no connection, and "
+            "`INFORMATION_SCHEMA.JOBS.gen_ai_stats` requires `bigquery.jobs.listAll` "
+            "(or user-scoped `JOBS_BY_USER`)."
+        ),
+        next_steps=[
+            "Read walkthrough `skills/bigquery-ml/narrative/mlops_monitoring_finops.md`",
+            (
+                "Inspect `skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`, "
+                "`skills/bigquery-mlops/reference/governance-iam-and-finops.md`, and "
+                "Playbook 5 in `skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup ML.VALIDATE_DATA_DRIFT`, "
+                "`bigquery-data-science lookup ML.METRICS`, and "
+                "`bigquery-data-science lookup AI.AGG`"
+            ),
+        ],
+    )
+
+
+def _is_unstructured_feature_store_query(text: str) -> bool:
+    """Return True when `text` targets unstructured point-in-time feature assembly."""
+    if _matches_any(text, _UNSTRUCTURED_FEATURE_STORE_KEYWORDS):
+        return True
+    has_temporal = _matches_any(text, _TEMPORAL_FEATURE_STORE_SIGNALS)
+    has_unstructured = _matches_any(text, _UNSTRUCTURED_FEATURE_SIGNALS) or "array<float64>" in text
+    return has_temporal and has_unstructured
+
+
+def _triage_unstructured_feature_store(query: str) -> TriageResult:
+    """Build a triage result for unstructured point-in-time feature stores and embedding joins."""
+    return TriageResult(
+        query=query,
+        category=(
+            "Unstructured Point-in-Time Feature Store & Embedding Joins "
+            "(`bigquery-mlops` + `bigquery-ai` + `bigquery-ml`)"
+        ),
+        recommended_skill="bigquery-mlops",
+        recommended_skills=["bigquery-mlops", "bigquery-ai", "bigquery-ml"],
+        primary_options=[
+            (
+                "Unstructured featurization (`bigquery-ai` `AI.EMBED` + `AI.GENERATE`): "
+                "embed timestamped support notes or tickets with "
+                "`AI.EMBED(..., model => 'embeddinggemma-300m')` (`ARRAY<FLOAT64>`, zero "
+                "external connection) and extract structured escalation signals via "
+                "`AI.GENERATE(..., output_schema => ..., endpoint => 'gemini-3.8-flash')` "
+                "while auditing token spend in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`"
+            ),
+            (
+                "Two-table point-in-time feature assembly (`bigquery-mlops` "
+                "`unstructured_feature_store` + `ML.ENTITY_FEATURES_AT_TIME`): store "
+                "sparse tabular telemetry and timestamped unstructured text/embedding "
+                "features in separate tables, query each with "
+                "`ML.ENTITY_FEATURES_AT_TIME(..., ignore_feature_nulls => TRUE)`, and "
+                "`LEFT JOIN` both onto the label table on `(entity_id, feature_timestamp)` "
+                "to prevent both the `ARRAY<FLOAT64>` empty-array wipe and cold-start row drops"
+            ),
+            (
+                "Leak-free supervised training & serving parity (`bigquery-ml` "
+                "`BOOSTED_TREE_CLASSIFIER`, `xgboost_version = '2.1'`, "
+                "`data_split_method = 'NO_SPLIT'` on a deterministic `FARM_FINGERPRINT` "
+                "split): compare tabular-only, leaky latest-row (offline vs. production), "
+                "and honest point-in-time arms via `ML.EVALUATE` (cache off) + `ML.METRICS`, "
+                "then serve active entities from the same two tables via `ML.FEATURES_AT_TIME` "
+                "+ `ML.PREDICT`"
+            ),
+        ],
+        head_to_head=(
+            "BigQuery `ARRAY` columns cannot be `NULL` (missing values are empty arrays `[]`). "
+            "Putting `AI.EMBED` `ARRAY<FLOAT64>` vectors and sparse tabular telemetry into one "
+            "unified feature history table causes `ML.ENTITY_FEATURES_AT_TIME(..., "
+            "ignore_feature_nulls => TRUE)` to carry forward scalar columns while silently "
+            "overwriting earlier embeddings with `[]` on every non-text event row. Splitting "
+            "tabular and unstructured histories into two dedicated tables and `LEFT JOIN`ing "
+            "two `ML.ENTITY_FEATURES_AT_TIME` calls preserves earlier embeddings, keeps "
+            "cold-start entities with zero prior tickets, and blocks post-cutoff support notes "
+            "that leak under naive `GROUP BY` latest-row joins."
+        ),
+        prerequisites=(
+            "`AI.EMBED` (`model => 'embeddinggemma-300m'`), text-EUC `AI.GENERATE`, "
+            "`ML.ENTITY_FEATURES_AT_TIME`, `ML.FEATURES_AT_TIME`, `BOOSTED_TREE_CLASSIFIER`, "
+            "and `ML.METRICS` require no Cloud Resource Connection and no BigQuery Editions "
+            "reservation; `INFORMATION_SCHEMA.JOBS.gen_ai_stats` requires "
+            "`bigquery.jobs.listAll` (or `JOBS_BY_USER`)."
+        ),
+        next_steps=[
+            (
+                "Read walkthrough `skills/bigquery-ml/narrative/unstructured_feature_store.md` "
+                "(and companion `skills/bigquery-ml/narrative/feature_store_workflow.md`)"
+            ),
+            (
+                "Inspect Playbook 1 in "
+                "`skills/bigquery-data-science/reference/cross-skill-playbooks.md` and "
+                "`skills/bigquery-mlops/reference/feature-store-and-temporal-joins.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup ML.ENTITY_FEATURES_AT_TIME`, "
+                "`bigquery-data-science lookup ML.FEATURES_AT_TIME`, and "
+                "`bigquery-data-science lookup AI.EMBED`"
+            ),
+        ],
+    )
+
+
 def triage_task(
     query: str,
     skills_dir: Path | None = None,
@@ -1072,12 +1769,21 @@ def triage_task(
     _ = skills_dir if skills_dir is not None else get_skills_dir()
     text = query.strip().lower()
 
+    if _matches_any(text, _DISTILLATION_KEYWORDS):
+        return _triage_teacher_student_distillation(query)
+
+    if _matches_any(text, _MLOPS_MONITORING_FINOPS_KEYWORDS):
+        return _triage_mlops_monitoring_finops(query)
+
+    if _is_unstructured_feature_store_query(text):
+        return _triage_unstructured_feature_store(query)
+
     if _matches_any(text, _GOVERNANCE_FINOPS_KEYWORDS):
         return TriageResult(
             query=query,
             category="Enterprise Governance, Least-Privilege IAM & FinOps Controls",
             recommended_skill="bigquery-mlops",
-            recommended_skills=["bigquery-mlops", "bigquery-ai", "bigquery-ml"],
+            recommended_skills=["bigquery-mlops", "bigquery-ml", "bigquery-ai"],
             primary_options=[
                 (
                     "Least-privilege connection IAM isolation: withhold "
@@ -1088,7 +1794,7 @@ def triage_task(
                     "and the Authorized View `bigquery.connections.use` boundary"
                 ),
                 (
-                    "FinOps observability & hard spend caps: query "
+                    "FinOps observability & hard spend caps (`mlops_monitoring_finops`): query "
                     "`INFORMATION_SCHEMA.JOBS.gen_ai_stats` (filtering "
                     "`statement_type != 'SCRIPT'` and auditing `thoughts_token_count` + "
                     "`cost_optimization_stats`), configure daily GenAI token quotas "
@@ -1121,8 +1827,11 @@ def triage_task(
             ),
             next_steps=[
                 "Inspect `skills/bigquery-mlops/reference/governance-iam-and-finops.md`",
-                "Inspect `skills/bigquery-data-science/reference/namespace-matrix.md`",
-                "Read walkthrough `skills/bigquery-ai/narrative/enterprise_search_rerank.md`",
+                "Read walkthrough `skills/bigquery-ml/narrative/mlops_monitoring_finops.md`",
+                (
+                    "Inspect `skills/bigquery-data-science/reference/namespace-matrix.md` and "
+                    "walkthrough `skills/bigquery-ai/narrative/enterprise_search_rerank.md`"
+                ),
             ],
         )
 
@@ -1255,6 +1964,17 @@ def triage_task(
                 ),
             ],
         )
+
+    if _matches_any(text, _CALIBRATION_SPECIFIC_KEYWORDS) and not _matches_any(
+        text, _RARE_EVENT_CASCADE_SIGNALS
+    ):
+        return _triage_probability_calibration(query)
+
+    if _matches_any(text, _RARE_EVENT_FRAUD_KEYWORDS):
+        return _triage_rare_event_fraud(query, text)
+
+    if _matches_any(text, _CALIBRATION_GENERIC_KEYWORDS):
+        return _triage_probability_calibration(query)
 
     if _matches_any(text, _DRIVER_KEYWORDS):
         return TriageResult(
@@ -1452,10 +2172,11 @@ def triage_task(
                     "`bigquery-mlops` / `bigquery-ml`"
                 ),
                 (
-                    "Universal drift monitoring & model-free evaluation: `ML.DESCRIBE_DATA`, "
-                    "`ML.CORRELATION`, `ML.VALIDATE_DATA_DRIFT`, `ML.VALIDATE_DATA_SKEW`, "
-                    "`ML.METRICS` (for BQML, `AI.*`, and external models logging to BigQuery) "
-                    "in `bigquery-mlops`"
+                    "Universal drift monitoring & model-free evaluation "
+                    "(`mlops_monitoring_finops`): `ML.DESCRIBE_DATA`, `ML.CORRELATION`, "
+                    "`ML.VALIDATE_DATA_DRIFT`, `ML.VALIDATE_DATA_SKEW`, `ML.METRICS` "
+                    "(for BQML, `AI.*`, and external models logging to BigQuery) in "
+                    "`bigquery-mlops`"
                 ),
                 (
                     "9 production orchestrators (`sql_scripting`, `scheduled_queries`, "
@@ -1484,8 +2205,10 @@ def triage_task(
                     "`skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`"
                 ),
                 (
-                    "Inspect `skills/bigquery-ml/reference/preprocessing-functions.md` "
-                    "and `skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
+                    "Inspect `skills/bigquery-ml/reference/preprocessing-functions.md`, "
+                    "`skills/bigquery-ml/narrative/mlops_monitoring_finops.md`, "
+                    "`skills/bigquery-ml/narrative/unstructured_feature_store.md`, and "
+                    "`skills/bigquery-data-science/reference/cross-skill-playbooks.md`"
                 ),
                 "Run `bigquery-data-science lookup ML.ENTITY_FEATURES_AT_TIME`",
             ],
@@ -1565,11 +2288,13 @@ def triage_task(
             "Choose trained `bigquery-ml` models when you need > 128 feature columns, "
             "> 10 classes, > 80,000 sampled training rows, p-values/weights "
             "(`ML.ADVANCED_WEIGHTS`), or an exportable model artifact (`xgboost_version = '2.1'`). "
-            "Choose `AI.PREDICT` (TabFM 1.1, upgraded `2026-11-23`) for fast (`~1-2s`), "
-            "bit-identical zero-training baselines (`<= 128` features, `<= 10` classes, "
-            "`<= 80,000` sampled rows), noting token-based pricing (`$0.05/1M` input "
-            "tokens, `$0.20/1M` output tokens, `4x` ensemble in `gen_ai_stats`) is active "
-            "since `2026-11-17` — materialize `AI.PREDICT` outputs once and score them "
+            "Choose `AI.PREDICT` (`model => 'TabFM 1.1'` default, or `'TabFM 1.0'`; optional "
+            "`n_ensembles => 1..32`, default `4`, TabFM 1.1 only) for fast (`~1-2s`) "
+            "zero-training baselines (`<= 128` features, `<= 10` classes, `<= 80,000` "
+            "sampled rows), noting token-based pricing (`$0.05/1M` input tokens, "
+            "`$0.20/1M` output tokens, scaling linearly with `n_ensembles` in "
+            "`gen_ai_stats`) is active since `2026-11-17` and minor run-to-run ensemble "
+            "drift can occur — materialize `AI.PREDICT` outputs once and score them "
             "deterministically with `ML.METRICS` instead of paying twice via `AI.EVALUATE`."
         ),
         prerequisites=(
@@ -1618,6 +2343,47 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "semantic_ranker": "ai_rank",
         "enterprise_search": "enterprise_search_rerank",
         "ai_index": "ai_search",
+        "rare_fraud": "rare_fraud_detection",
+        "rare_event_fraud": "rare_fraud_detection",
+        "prior_shift": "rare_fraud_detection",
+        "prior_odds": "rare_fraud_detection",
+        "prior_odds_recalibration": "rare_fraud_detection",
+        "bayes_recalibration": "rare_fraud_detection",
+        "probability_recalibration": "rare_fraud_detection",
+        "class_imbalance": "rare_fraud_detection",
+        "imbalanced_classification": "rare_fraud_detection",
+        "anomaly_fraud": "anomaly_fraud_detection",
+        "auto_class_weights_calibration": "anomaly_fraud_detection",
+        "two_stage_cascade": "two_stage_fraud_cascade",
+        "fraud_cascade": "two_stage_fraud_cascade",
+        "rare_event_cascade": "two_stage_fraud_cascade",
+        "platt_scaling": "probability_calibration",
+        "calibration": "probability_calibration",
+        "probability_calibration": "probability_calibration",
+        "brier_score": "probability_calibration",
+        "ece": "probability_calibration",
+        "threshold_optimization": "probability_calibration",
+        "cost_sensitive": "probability_calibration",
+        "reliability_curve": "probability_calibration",
+        "distillation": "teacher_student_distillation",
+        "teacher_student": "teacher_student_distillation",
+        "teacher_student_distillation": "teacher_student_distillation",
+        "pseudo_labeling": "teacher_student_distillation",
+        "bootstrap_labels": "teacher_student_distillation",
+        "zero_shot_distillation": "teacher_student_distillation",
+        "external_model_monitoring": "mlops_monitoring_finops",
+        "finops_audit": "mlops_monitoring_finops",
+        "gen_ai_stats_audit": "mlops_monitoring_finops",
+        "drift_triage": "mlops_monitoring_finops",
+        "mlops_monitoring_finops": "mlops_monitoring_finops",
+        "unstructured_feature_store": "unstructured_feature_store",
+        "unstructured_features": "unstructured_feature_store",
+        "point_in_time_embeddings": "unstructured_feature_store",
+        "pit_embeddings": "unstructured_feature_store",
+        "temporal_embeddings": "unstructured_feature_store",
+        "embedding_feature_store": "unstructured_feature_store",
+        "empty_array_wipe": "unstructured_feature_store",
+        "array_ignore_feature_nulls": "unstructured_feature_store",
     }
 )
 
@@ -1831,6 +2597,14 @@ _CREATE_MODEL_HANDLE_RE = re.compile(
     r"\bCREATE\s+(?:OR\s+REPLACE\s+)?MODEL\s+(?:IF\s+NOT\s+EXISTS\s+)?(`[^`]+`|[A-Za-z0-9_.-]+)",
     re.IGNORECASE,
 )
+_CREATE_MODEL_STMT_RE = re.compile(
+    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?MODEL\b",
+    re.IGNORECASE,
+)
+_AUTO_CLASS_WEIGHTS_TRUE_RE = re.compile(
+    r"\bauto_class_weights\s*=\s*TRUE\b",
+    re.IGNORECASE,
+)
 _GEMINI_EMB2_PIN_RE = re.compile(
     r"\b(?:endpoint|model)\s*(?:=>|=)\s*['\"]gemini-embedding-2['\"]",
     re.IGNORECASE,
@@ -1908,6 +2682,33 @@ _EMB_UNSUPPORTED_JSON_KEY_RE = re.compile(
 
 _CHUNK_SIZE_MIN = 1
 _CHUNK_SIZE_MAX = 2000
+_TABFM_ENSEMBLES_MIN = 1
+_TABFM_ENSEMBLES_MAX = 32
+_TABFM_ENSEMBLES_DEFAULT = 4
+_MODEL_ARG_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)",
+    re.IGNORECASE,
+)
+_TIMESFM_EVALUATE_ARG_RE = re.compile(
+    r"\b(?:horizon|data_col|timestamp_col|id_cols|context_window)\s*(?:=>|=)",
+    re.IGNORECASE,
+)
+_TIMESFM_MODEL_PIN_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)\s*['\"]\s*TimesFM\b",
+    re.IGNORECASE,
+)
+_TABFM_1_0_PIN_RE = re.compile(
+    r"\bmodel\s*(?:=>|=)\s*(?P<quote>['\"])\s*TabFM 1\.0\s*(?P=quote)",
+    re.IGNORECASE,
+)
+_N_ENSEMBLES_ARG_RE = re.compile(
+    r"\bn_ensembles\s*(?:=>|=)",
+    re.IGNORECASE,
+)
+_N_ENSEMBLES_INT_RE = re.compile(
+    r"\bn_ensembles\s*(?:=>|=)\s*([+-]?)\s*(\d+)\s*(?=,|\Z)",
+    re.IGNORECASE,
+)
 _CONNECTION_ID_ARG_RE = re.compile(r"\bconnection_id\s*(?:=>|=)", re.IGNORECASE)
 _OPTIONS_ARG_RE = re.compile(r"\boptions\s*(?:=>|=)", re.IGNORECASE)
 _RETURN_DETAILS_TRUE_RE = re.compile(r"\breturn_details\s*(?:=>|=)\s*TRUE\b", re.IGNORECASE)
@@ -2167,6 +2968,188 @@ def _top_level_call_args(masked_call_args: str) -> str:
     return "".join(out)
 
 
+def _top_level_raw_call_args(raw_call_args: str, masked_call_args: str) -> str:
+    """Mask nested parenthesized spans in raw call args using masked call args."""
+    out: list[str] = []
+    depth = 0
+    for raw_char, masked_char in zip(raw_call_args, masked_call_args, strict=True):
+        if masked_char == "(":
+            depth += 1
+            out.append("(")
+        elif masked_char == ")":
+            depth = max(0, depth - 1)
+            out.append(")")
+        elif depth > 0:
+            out.append("\n" if raw_char == "\n" else " ")
+        else:
+            out.append(raw_char)
+    return "".join(out)
+
+
+def _iter_top_level_call_arg_pairs(
+    uncommented: str,
+    masked: str,
+    function_name: str,
+) -> list[tuple[str, str]]:
+    """Return (top_raw, top_masked) argument pairs for calls to function_name."""
+    pairs: list[tuple[str, str]] = []
+    for masked_args, end_index in _iter_function_call_spans(masked, function_name):
+        args_end = end_index - 1
+        args_start = args_end - len(masked_args)
+        raw_args = uncommented[args_start:args_end]
+        pairs.append(
+            (
+                _top_level_raw_call_args(raw_args, masked_args),
+                _top_level_call_args(masked_args),
+            )
+        )
+    return pairs
+
+
+def _check_tabfm_call(
+    function_name: str,
+    top_raw_args: str,
+    top_masked_args: str,
+) -> list[ReviewFinding]:
+    """Check one AI.PREDICT or AI.EVALUATE call for invalid n_ensembles usage."""
+    call_findings: list[ReviewFinding] = []
+    if (
+        _TABFM_1_0_PIN_RE.search(top_raw_args) is not None
+        and _N_ENSEMBLES_ARG_RE.search(top_masked_args) is not None
+    ):
+        call_findings.append(
+            ReviewFinding(
+                severity="ERROR",
+                rule="TABFM_1_0_ENSEMBLES",
+                message=(
+                    f"`{function_name}` does not support `n_ensembles` with "
+                    "`model => 'TabFM 1.0'` (`Ensemble is not supported for "
+                    "model TabFM 1.0.`)."
+                ),
+                remediation=(
+                    "Remove `n_ensembles` when pinning `model => 'TabFM 1.0'`, "
+                    "or use `model => 'TabFM 1.1'` (the default) to configure "
+                    f"`n_ensembles` (`{_TABFM_ENSEMBLES_MIN}` to "
+                    f"`{_TABFM_ENSEMBLES_MAX}`, default "
+                    f"`{_TABFM_ENSEMBLES_DEFAULT}`)."
+                ),
+            )
+        )
+    ensembles_match = _N_ENSEMBLES_INT_RE.search(top_masked_args)
+    if ensembles_match is not None:
+        ensembles_value = int(f"{ensembles_match.group(1)}{ensembles_match.group(2)}")
+        if ensembles_value < _TABFM_ENSEMBLES_MIN or ensembles_value > _TABFM_ENSEMBLES_MAX:
+            call_findings.append(
+                ReviewFinding(
+                    severity="ERROR",
+                    rule="TABFM_ENSEMBLES_RANGE",
+                    message=(
+                        f"`{function_name}` `n_ensembles` must be an `INT64` between "
+                        f"{_TABFM_ENSEMBLES_MIN} and {_TABFM_ENSEMBLES_MAX} "
+                        f"(got {ensembles_value})."
+                    ),
+                    remediation=(
+                        f"Set `n_ensembles` to an `INT64` between "
+                        f"`{_TABFM_ENSEMBLES_MIN}` and `{_TABFM_ENSEMBLES_MAX}` "
+                        f"(default `{_TABFM_ENSEMBLES_DEFAULT}`, supported on "
+                        "`'TabFM 1.1'` only)."
+                    ),
+                )
+            )
+    return call_findings
+
+
+def _is_timesfm_evaluate_call(top_raw_args: str, top_masked_args: str) -> bool:
+    """Return True when an AI.EVALUATE call targets the TimesFM forecasting branch."""
+    return (
+        _TIMESFM_EVALUATE_ARG_RE.search(top_masked_args) is not None
+        or _TIMESFM_MODEL_PIN_RE.search(top_raw_args) is not None
+    )
+
+
+def _review_tabfm_calls(
+    uncommented: str,
+    masked: str,
+    detected_symbols: Sequence[str],
+) -> list[ReviewFinding]:
+    """Return TabFM findings for AI.PREDICT and tabular AI.EVALUATE calls."""
+    findings: list[ReviewFinding] = []
+    seen_rules: set[str] = set()
+    predict_calls = (
+        _iter_top_level_call_arg_pairs(uncommented, masked, "AI.PREDICT")
+        if "AI.PREDICT" in detected_symbols
+        else []
+    )
+    evaluate_calls = (
+        _iter_top_level_call_arg_pairs(uncommented, masked, "AI.EVALUATE")
+        if "AI.EVALUATE" in detected_symbols
+        else []
+    )
+    tabfm_evaluate_calls = [
+        (top_raw_args, top_masked_args)
+        for top_raw_args, top_masked_args in evaluate_calls
+        if not _is_timesfm_evaluate_call(top_raw_args, top_masked_args)
+    ]
+
+    call_entries = [
+        ("AI.PREDICT", top_raw_args, top_masked_args)
+        for top_raw_args, top_masked_args in predict_calls
+    ] + [
+        ("AI.EVALUATE", top_raw_args, top_masked_args)
+        for top_raw_args, top_masked_args in tabfm_evaluate_calls
+    ]
+    for function_name, top_raw_args, top_masked_args in call_entries:
+        for finding in _check_tabfm_call(function_name, top_raw_args, top_masked_args):
+            if finding.rule not in seen_rules:
+                seen_rules.add(finding.rule)
+                findings.append(finding)
+
+    if predict_calls and tabfm_evaluate_calls:
+        findings.append(
+            ReviewFinding(
+                severity="WARNING",
+                rule="TABFM_DOUBLE_BILLING",
+                message=(
+                    "SQL script invokes both `AI.PREDICT` and tabular `AI.EVALUATE`; "
+                    "`AI.EVALUATE` does not reuse `AI.PREDICT` outputs and re-runs "
+                    "TabFM inference from scratch, paying TabFM token billing twice."
+                ),
+                remediation=(
+                    "Materialize `AI.PREDICT` outputs once into a table and score "
+                    "predictions deterministically with `ML.METRICS` instead of also "
+                    "calling tabular `AI.EVALUATE`."
+                ),
+            )
+        )
+
+    unpinned_tabfm_fns = [
+        fn_name
+        for fn_name, calls in (
+            ("AI.PREDICT", predict_calls),
+            ("AI.EVALUATE", tabfm_evaluate_calls),
+        )
+        if any(_MODEL_ARG_RE.search(top_masked) is None for _, top_masked in calls)
+    ]
+    if unpinned_tabfm_fns:
+        fn_label = " / ".join(f"`{fn_name}`" for fn_name in unpinned_tabfm_fns)
+        findings.append(
+            ReviewFinding(
+                severity="INFO",
+                rule="TABFM_UNPINNED_MODEL",
+                message=(
+                    f"Tabular {fn_label} call omits an explicit `model =>` argument; "
+                    "unpinned calls track the moving TabFM default version."
+                ),
+                remediation=(
+                    "Pin `model => 'TabFM 1.1'` (or `'TabFM 1.0'`) explicitly in "
+                    "production pipelines so behavior and token billing do not silently "
+                    "move when defaults advance."
+                ),
+            )
+        )
+    return findings
+
+
 def review_sql(
     sql: str,
     skills_dir: Path | None = None,
@@ -2295,7 +3278,7 @@ def review_sql(
                     "`'gemini-3.5-flash-lite'`, `'gemini-embedding-2'`, "
                     "`'gemini-embedding-001'`, `'text-embedding-005'`, "
                     "`'embeddinggemma-300m'`, `'TimesFM 2.5'`, `'TimesFM 3.0'`, "
-                    "`'nmt'`, or `'translation-llm'`."
+                    "`'TabFM 1.1'`, `'TabFM 1.0'`, `'nmt'`, or `'translation-llm'`."
                 )
             findings.append(
                 ReviewFinding(
@@ -2318,6 +3301,7 @@ def review_sql(
     emitted_gemma2_warn = False
     emitted_gemini4_warn = False
     emitted_parse_chunk_warn = False
+    emitted_auto_class_weights_info = False
     stmt_start = 0
     for sep_match in re.finditer(r";|$", masked):
         stmt_end = sep_match.start()
@@ -2453,6 +3437,36 @@ def review_sql(
                         ),
                     )
                 )
+
+        if (
+            not emitted_auto_class_weights_info
+            and _CREATE_MODEL_STMT_RE.search(stmt_masked) is not None
+            and any(
+                _AUTO_CLASS_WEIGHTS_TRUE_RE.search(opt_args) is not None
+                for opt_args in _iter_function_call_args(stmt_masked, "OPTIONS")
+            )
+        ):
+            emitted_auto_class_weights_info = True
+            findings.append(
+                ReviewFinding(
+                    severity="INFO",
+                    rule="AUTO_CLASS_WEIGHTS_CALIBRATION",
+                    message=(
+                        "`CREATE MODEL` sets `auto_class_weights = TRUE`; BigQuery ML "
+                        "preserves the 50/50 reweighted prior odds at `ML.PREDICT` time, "
+                        "inflating predicted probabilities, `Brier`, `log_loss`, and "
+                        "expected positive counts on imbalanced targets."
+                    ),
+                    remediation=(
+                        "Keep raw scores only for rank-order Top-K slicing; for "
+                        "calibrated probabilities, fixed thresholds, or expected-loss "
+                        "decisions, apply inline SQL Bayes prior-odds recalibration "
+                        "(`logit(p_adj) = logit(p_raw) + LN(pi_pop / (1 - pi_pop))`, "
+                        "since `logit(0.50) = 0`) or fit Platt scaling on a held-out "
+                        "calibration split."
+                    ),
+                )
+            )
 
         if (
             not emitted_parse_chunk_warn
@@ -2877,21 +3891,25 @@ def review_sql(
             )
         )
 
+    findings.extend(_review_tabfm_calls(uncommented, masked, detected))
+
     if "AI.PREDICT" in detected:
         findings.append(
             ReviewFinding(
                 severity="INFO",
                 rule="AI_PREDICT_RESERVATION_REMINDER",
                 message=(
-                    "`AI.PREDICT` (TabFM 1.1, Preview) has active token-based pricing "
-                    "effective 2026-11-17 ($0.05/1M input tokens, $0.20/1M output "
-                    "tokens; 4x ensemble in `gen_ai_stats`) with limits of 80,000 "
-                    "sampled training rows, 128 feature columns, and 10 classes."
+                    "`AI.PREDICT` (TabFM 1.1 default, Preview) has active token-based "
+                    "pricing effective 2026-11-17 ($0.05/1M input tokens, $0.20/1M "
+                    "output tokens; scales linearly with `n_ensembles` in `gen_ai_stats`, "
+                    f"default {_TABFM_ENSEMBLES_DEFAULT}) with limits of 80,000 sampled "
+                    "training rows, 128 feature columns, and 10 classes."
                 ),
                 remediation=(
-                    "Materialize `AI.PREDICT` outputs once and score with `ML.METRICS` "
-                    "rather than paying twice via `AI.EVALUATE`, and size training rows "
-                    "for active token billing."
+                    "Pin `model => 'TabFM 1.1'` (or `'TabFM 1.0'`), tune `n_ensembles` "
+                    f"({_TABFM_ENSEMBLES_MIN}–{_TABFM_ENSEMBLES_MAX} on TabFM 1.1) for "
+                    "cost vs accuracy, and materialize `AI.PREDICT` outputs once to "
+                    "score with `ML.METRICS` rather than paying twice via `AI.EVALUATE`."
                 ),
             )
         )

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bigquery-data-science"
-version = "0.14.0"
-description = "BigQuery ML, BigQuery AI, and 4-Lens Agent Skills: 110 live-verified SQL/Python workflows, zero-dependency CLI catalog & skill installer, and stdio MCP server."
+version = "0.14.1"
+description = "BigQuery ML, BigQuery AI, and 4-Lens Agent Skills: 116 live-verified SQL/Python workflows, zero-dependency CLI catalog & skill installer, and stdio MCP server."
 dynamic = ["readme"]
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
@@ -44,7 +44,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-# Core notebook runtime for all 114 notebooks across bigquery-ml/ and bigquery-ai/
+# Core notebook runtime for all 120 notebooks across bigquery-ml/ and bigquery-ai/
 notebooks = [
     "google-cloud-bigquery>=3.25",
     "db-dtypes>=1.2",
@@ -145,7 +145,7 @@ default = true
 # --- Packaging (Wheel & Sdist Scoping) ----------------------------------------
 # Ship ONLY src/bigquery_data_science and force-include skills/ into the wheel.
 # Excludes the 24 MB bigquery-ml/ and bigquery-ai/ notebook folders so the wheel
-# stays < 1.5 MB and contains zero .ipynb files.
+# stays < 2.0 MB and contains zero .ipynb files.
 [tool.hatch.build.targets.wheel]
 packages = ["src/bigquery_data_science"]
 

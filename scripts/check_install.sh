@@ -68,7 +68,7 @@ BIN="$WORK/venv/bin"
 
 [[ -x "$BIN/bigquery-data-science" ]] || fail "bigquery-data-science console script missing in venv"
 
-echo "4. Verifying CLI commands (list, install, lookup, triage, bump-version --check)..."
+echo "4. Verifying CLI commands (list, install, lookup, triage, bump-version --check, check-counts)..."
 LIST_OUT="$("$BIN/bigquery-data-science" list)" || fail "bigquery-data-science list failed"
 grep -q "bigquery-data-science" <<<"$LIST_OUT" || fail "list missing bigquery-data-science"
 grep -q "bigquery-ml" <<<"$LIST_OUT" || fail "list missing bigquery-ml"
@@ -80,6 +80,7 @@ grep -q "bigquery-mlops" <<<"$LIST_OUT" || fail "list missing bigquery-mlops"
 "$BIN/bigquery-data-science" check-crossrefs --repo-root "$REPO_ROOT" >/dev/null || fail "check-crossrefs failed"
 "$BIN/bigquery-data-science" check-notebook-claims "$REPO_ROOT" --repo-root "$REPO_ROOT" >/dev/null || fail "check-notebook-claims failed"
 "$BIN/bigquery-data-science" check-markdown --repo-root "$REPO_ROOT" >/dev/null || fail "check-markdown failed"
+"$BIN/bigquery-data-science" check-counts --repo-root "$REPO_ROOT" --skills-root "$REPO_ROOT/skills" >/dev/null || fail "check-counts failed"
 
 TARGET_DIR="$WORK/installed-skills"
 "$BIN/bigquery-data-science" install --target "$TARGET_DIR" --mcp >/dev/null || fail "install failed"

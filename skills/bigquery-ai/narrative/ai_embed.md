@@ -17,6 +17,8 @@
 
 **Featured in:** `workflows/semantic_search` (Semantic Search System) | `workflows/rag_pipeline` (RAG Pipeline) | `workflows/multimodal_analysis` (Multimodal Analysis) | `workflows/document_rag` (Document RAG Pipeline) | `workflows/log_analysis` (Log Analysis) | `workflows/catalog_search` (Catalog Search) | `workflows/image_deduplication` (Image Deduplication) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
+**Cross-domain workflows:** `bigquery-ml/workflows/teacher_student_distillation` (Teacher-to-Student Distillation) — pairs built-in `AI.EMBED` (`embeddinggemma-300m`, zero billed AI tokens) with BigQuery ML `LOGISTIC_REG` for semantic student classification | `bigquery-ml/workflows/unstructured_feature_store` (Unstructured Feature Store & Point-in-Time Embeddings) — embeds timestamped support notes with `embeddinggemma-300m` (`0` billed AI tokens) and joins them point-in-time via two-table `ML.ENTITY_FEATURES_AT_TIME` + `LEFT JOIN` into a `BOOSTED_TREE_CLASSIFIER`.
+
 **Multimodal:** `gemini-embedding-2` (GA) is the primary unified model for text, images, PDFs, audio, and video via `reference/unstructured-data-infrastructure.md#objectref-and-objectrefruntime-schema-reference` (ObjectRef) (3,072 dimensions by default, reducible via `model_params => JSON '{"outputDimensionality": 768}'`). Legacy `multimodalembedding@001` (1,408 dimensions) also supports images and video.
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-embed) | `setup` (Setup guide)

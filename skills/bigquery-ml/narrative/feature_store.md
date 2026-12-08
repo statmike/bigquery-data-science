@@ -19,6 +19,8 @@ Two model-free table-valued functions that answer *"what did we know about this 
 
 **Data:** [`bigquery-public-data.thelook_ecommerce`](https://console.cloud.google.com/marketplace/product/bigquery-public-data/thelook-ecommerce) — real order/shipment/delivery event timestamps, which is what makes a genuinely sparse feature history possible without inventing one.
 
+**Featured in:** `workflows/unstructured_feature_store` (Unstructured Feature Store & Point-in-Time Embeddings) — extends point-in-time retrieval to timestamped `AI.EMBED` vectors and `AI.GENERATE` signals, proving the `ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` silent empty-array wipe (`85.1%` wiped on a unified sparse table) and solving it with two separate feature tables + `LEFT JOIN`.
+
 **Related content:** `workflows/feature_store` (`workflows/feature_store/`) puts these two functions to work end to end and measures what leakage actually costs. `functions/feature_engineering` (`functions/feature_engineering/`) is where the feature *values* come from; this notebook is about retrieving them at the right moment.
 
 **References:** `reference/model-free-functions.md` (Full reference) | [`ML.FEATURES_AT_TIME`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-feature-time) | [`ML.ENTITY_FEATURES_AT_TIME`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-entity-feature-time) | `setup` (Setup guide)

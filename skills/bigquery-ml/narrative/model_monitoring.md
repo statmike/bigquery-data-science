@@ -25,6 +25,8 @@ Four functions for training/serving **skew** and data **drift** monitoring. **Ba
 
 Two orchestrations of the drift check as a production loop already live in this project: `pipelines/sql_scripting` (`pipelines/sql_scripting/`) and `pipelines/scheduled_queries` (`pipelines/scheduled_queries/`).
 
+**Featured in:** `workflows/mlops_monitoring_finops` (Model-Free Production Monitoring & FinOps) — pairs table-native 3-argument `ML.VALIDATE_DATA_DRIFT` with `ML.DESCRIBE_DATA`, fixed-bin `ML.BUCKETIZE`, delayed-label `ML.METRICS`, typed `AI.AGG` triage, and `gen_ai_stats` FinOps telemetry.
+
 **References:** `RESOURCES.md` (Full reference) | [Model monitoring overview](https://cloud.google.com/bigquery/docs/model-monitoring-overview) | `setup` (Setup guide)
 
 ---

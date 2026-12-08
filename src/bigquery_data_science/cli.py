@@ -34,6 +34,7 @@ from bigquery_data_science.tooling.convert_notebook import (
     convert_notebook,
     convert_notebook_to_file,
 )
+from bigquery_data_science.tooling.count_parity import check_count_parity
 from bigquery_data_science.tooling.crossrefs import check_crossrefs
 from bigquery_data_science.tooling.link_policy import check_project
 from bigquery_data_science.tooling.manifest import (
@@ -540,6 +541,30 @@ def _cmd_check_markdown(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_skills_root(repo_root: Path, skills_root_arg: str | None) -> Path:
+    """Resolve `--skills-root` relative to `repo_root` when not absolute."""
+    if skills_root_arg is None:
+        return (repo_root / "skills").resolve()
+    candidate = Path(skills_root_arg)
+    if candidate.is_absolute():
+        return candidate.resolve()
+    under_repo = repo_root / candidate
+    return under_repo.resolve() if under_repo.exists() else candidate.resolve()
+
+
+def _cmd_check_counts(args: argparse.Namespace) -> int:
+    repo_root = Path(args.repo_root).resolve()
+    skills_root = _resolve_skills_root(repo_root, args.skills_root)
+    result = check_count_parity(repo_root=repo_root, skills_root=skills_root)
+    if getattr(args, "as_json", False):
+        print(json.dumps(result.to_dict(), indent=2))
+    elif result.ok:
+        print(result.format_text())
+    else:
+        print(result.format_text(), file=sys.stderr)
+    return 0 if result.ok else 1
+
+
 def _cmd_check_sql_companions(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     skills_root = Path(args.skills_root).resolve()
@@ -696,7 +721,8 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
 
     if len(project_paths) == 2:
         print(
-            "7. Checking status labels, cross-references, numeric claims, and Markdown/Mermaid..."
+            "7. Checking status labels, cross-references, numeric claims, Markdown/Mermaid, "
+            "SQL companions, and count/index/visual parity..."
         )
         status_errors = check_status_labels(repo_root=repo_root, skills_root=skills_root)
         for err in status_errors:
@@ -752,6 +778,20 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             failed = True
         if not sql_comp_errors:
             print("  [OK] .ipynb -> .sql companions in sync and passed static SQL review")
+
+        count_res = check_count_parity(
+            repo_root=repo_root,
+            skills_root=skills_root,
+        )
+        if not count_res.ok:
+            for count_finding in count_res.findings:
+                print(f"  ERR (count-parity): {count_finding.format()}", file=sys.stderr)
+            failed = True
+        else:
+            print(
+                f"  [OK] count, workflow-index ({count_res.checked_workflows}), and visual "
+                f"({count_res.checked_visuals} PNGs) parity verified"
+            )
 
     return 1 if failed else 0
 
@@ -1292,6 +1332,31 @@ def build_parser() -> argparse.ArgumentParser:
         help="Repository root directory (default: .).",
     )
     p_sql_comp.set_defaults(func=_cmd_check_sql_companions)
+
+    p_counts = sub.add_parser(
+        "check-counts",
+        help=(
+            "Verify live filesystem counts, workflow index completeness, and visual PNG "
+            "dimensions across metadata, docs, skills, and assets."
+        ),
+    )
+    p_counts.add_argument(
+        "--repo-root",
+        default=".",
+        help="Repository root directory (default: .).",
+    )
+    p_counts.add_argument(
+        "--skills-root",
+        default=None,
+        help="Skills root directory (default: <repo-root>/skills).",
+    )
+    p_counts.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="Emit structured JSON output.",
+    )
+    p_counts.set_defaults(func=_cmd_check_counts)
 
     p_sweep = sub.add_parser(
         "sweep",

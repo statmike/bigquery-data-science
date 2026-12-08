@@ -15,6 +15,12 @@ from bigquery_data_science.tooling.bump_version import (
     validate_semver,
 )
 from bigquery_data_science.tooling.convert_notebook import convert_notebook
+from bigquery_data_science.tooling.count_parity import (
+    EXPECTED_PNG_DIMENSIONS,
+    check_count_parity,
+    compute_repo_counts,
+    read_png_dimensions,
+)
 from bigquery_data_science.tooling.crossrefs import check_crossrefs
 from bigquery_data_science.tooling.link_policy import check_project
 from bigquery_data_science.tooling.manifest import (
@@ -29,6 +35,7 @@ from bigquery_data_science.tooling.markdown_anchors import (
     slugify,
 )
 from bigquery_data_science.tooling.markdown_check import (
+    MAX_WORKFLOW_INDEX_ROW_WORDS,
     check_markdown_file,
     check_markdown_files,
     check_markdown_text,
@@ -210,8 +217,8 @@ def test_convert_notebook_and_narrative_drift_detection(tmp_path: Path) -> None:
         shutil.copytree(SKILLS_ROOT, staged_skills)
         sync_all_narratives(staged_skills, REPO_ROOT)
         results = check_all_narratives(staged_skills, REPO_ROOT)
-    assert results["bigquery-ml"].checked == 62
-    assert results["bigquery-ai"].checked == 48
+    assert results["bigquery-ml"].checked == 67
+    assert results["bigquery-ai"].checked == 49
     assert results["bigquery-ml"].ok
     assert results["bigquery-ai"].ok
     assert not (SKILLS_ROOT / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -932,6 +939,52 @@ def test_pinned_models_allows_translation_models_and_flags_retired_preview(
     assert any(pin.value == "gemini-3.1-flash-lite-preview" for pin in res.unlisted)
 
 
+def test_pinned_models_accepts_tabfm_versions_and_rejects_unlisted(
+    tmp_path: Path,
+) -> None:
+    allow_file = find_allow_file(SKILLS_ROOT)
+    assert allow_file is not None
+    allowed_ai = load_allow_list(allow_file, "bigquery-ai")
+    allowed_skills = load_allow_list(allow_file, "skills")
+    assert {"TabFM 1.0", "TabFM 1.1"} <= allowed_ai
+    assert {"TabFM 1.0", "TabFM 1.1"} <= allowed_skills
+    assert "TabFM 9.9" not in allowed_ai
+
+    raw_config = json.loads(allow_file.read_text(encoding="utf-8"))
+    allowed_by_function = raw_config.get("allowed_models", {})
+    assert allowed_by_function.get("AI.PREDICT") == ["TabFM 1.1", "TabFM 1.0"]
+    assert allowed_by_function.get("AI.EVALUATE") == [
+        "TimesFM 2.5",
+        "TimesFM 3.0",
+        "TabFM 1.1",
+        "TabFM 1.0",
+    ]
+
+    project_dir = tmp_path / "bigquery-ai"
+    project_dir.mkdir()
+    (project_dir / "valid_tabfm.sql").write_text(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0');\n"
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 4);\n",
+        encoding="utf-8",
+    )
+    valid_result = check_pinned_models(project_dir, allowed_ai)
+    assert valid_result.ok, f"Unexpected unlisted TabFM pins: {valid_result.unlisted}"
+
+    (project_dir / "invalid_tabfm.sql").write_text(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 9.9');\n"
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 2.0');\n",
+        encoding="utf-8",
+    )
+    invalid_result = check_pinned_models(project_dir, allowed_ai)
+    assert not invalid_result.ok
+    unlisted_values = {pin.value for pin in invalid_result.unlisted}
+    assert unlisted_values == {"TabFM 9.9", "TabFM 2.0"}
+
+
 def test_pinned_models_preferred_defaults_legacy_models_and_comments(
     tmp_path: Path,
 ) -> None:
@@ -1369,3 +1422,386 @@ def test_sanitize_notebooks_cli_and_unhandled_error_outputs(
         )
         == 0
     )
+
+
+def _stage_mirrored_parity_repo(dest: Path) -> Path:
+    """Create a fast mirrored temp repository with real textual/PNG surfaces and stub assets."""
+    import re
+
+    for rel_file in (
+        "README.md",
+        "pyproject.toml",
+        "CONTRIBUTING.md",
+        "plugin.json",
+        ".claude-plugin/marketplace.json",
+        "bigquery-ml/README.md",
+        "bigquery-ml/workflows/README.md",
+        "bigquery-ai/README.md",
+        "bigquery-ai/workflows/README.md",
+        "docs/assets/readme_architecture.svg",
+        "docs/assets/readme_architecture.html",
+        "docs/assets/readme_architecture.png",
+        "docs/assets/social_card.html",
+        "docs/assets/social_card.png",
+    ):
+        src = REPO_ROOT / rel_file
+        if src.is_file():
+            target = dest / rel_file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+
+    # Copy skills/ directory directly (lightweight markdown + manifests)
+    shutil.copytree(SKILLS_ROOT, dest / "skills")
+
+    # Mirror bigquery-ml/ and bigquery-ai/ directory structure with tiny stub files
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        domain_src = REPO_ROOT / domain
+        for pattern in ("*.ipynb", "*.sql"):
+            for path in sorted(domain_src.rglob(pattern)):
+                if ".ipynb_checkpoints" in path.parts or ".venv" in path.parts:
+                    continue
+                stub = dest / path.relative_to(REPO_ROOT)
+                stub.parent.mkdir(parents=True, exist_ok=True)
+                stub.write_text("{}\n" if pattern == "*.ipynb" else "SELECT 1;\n", encoding="utf-8")
+        ref_dir = domain_src / "reference"
+        if ref_dir.is_dir():
+            for ref_md in sorted(ref_dir.glob("*.md")):
+                stub_ref = dest / ref_md.relative_to(REPO_ROOT)
+                stub_ref.parent.mkdir(parents=True, exist_ok=True)
+                stub_ref.write_text("# Ref\n", encoding="utf-8")
+
+    # Ensure [notebooks] scope in temp README matches live mirrored total_notebooks cleanly
+    counts = compute_repo_counts(dest, dest / "skills")
+    readme_path = dest / "README.md"
+    readme_text = readme_path.read_text(encoding="utf-8")
+    readme_text = re.sub(
+        r"(`?\[notebooks\]`?\*\* \| [^|\n]*\ball )\d+( notebooks)",
+        rf"\g<1>{counts.total_notebooks}\g<2>",
+        readme_text,
+        count=1,
+    )
+    readme_path.write_text(readme_text, encoding="utf-8")
+    return dest
+
+
+def test_count_parity_passes_on_synced_temp_repo_and_detects_all_failure_modes(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import struct
+
+    # Direct PNG IHDR parser verification
+    for rel_png, expected_dims in EXPECTED_PNG_DIMENSIONS.items():
+        assert read_png_dimensions(REPO_ROOT / rel_png) == expected_dims
+
+    clean_repo = _stage_mirrored_parity_repo(tmp_path / "clean_repo")
+    clean_res = check_count_parity(clean_repo)
+    assert clean_res.ok, [f.format() for f in clean_res.findings]
+    assert clean_res.checked_files == 17
+    assert clean_res.checked_visuals == 2
+    assert clean_res.checked_workflows == clean_res.counts.total_workflows
+
+    # Historical numbers appended below `## Audit Log` in skills/PLANS.md must not trigger errors
+    plans_path = clean_repo / "skills" / "PLANS.md"
+    plans_path.write_text(
+        plans_path.read_text(encoding="utf-8")
+        + "\n- **2026-01-01** — Historical note mentioning 999 walkthroughs and 123 cards.\n",
+        encoding="utf-8",
+    )
+    assert check_count_parity(clean_repo).ok
+
+    # CLI human and --json output succeed on clean temp repo
+    assert main(["check-counts", "--repo-root", str(clean_repo)]) == 0
+    _ = capsys.readouterr()
+    assert main(["check-counts", "--repo-root", str(clean_repo), "--json"]) == 0
+    json_payload = json.loads(capsys.readouterr().out)
+    assert json_payload["ok"] is True
+    assert json_payload["counts"]["total_notebooks"] == clean_res.counts.total_notebooks
+    assert json_payload["findings"] == []
+
+    # Failure mode (a1): stale walkthrough count in plugin.json
+    stale_plugin_repo = tmp_path / "stale_plugin"
+    shutil.copytree(clean_repo, stale_plugin_repo)
+    plugin_path = stale_plugin_repo / "plugin.json"
+    plugin_data = json.loads(plugin_path.read_text(encoding="utf-8"))
+    plugin_data["description"] = plugin_data["description"].replace(
+        f"{clean_res.counts.total_narratives} live-verified walkthroughs",
+        "99 live-verified walkthroughs",
+    )
+    plugin_path.write_text(json.dumps(plugin_data, indent=2) + "\n", encoding="utf-8")
+    stale_plugin_res = check_count_parity(stale_plugin_repo)
+    assert not stale_plugin_res.ok
+    assert any(f.path == "plugin.json" and f.category == "count" for f in stale_plugin_res.findings)
+    assert main(["check-counts", "--repo-root", str(stale_plugin_repo)]) == 1
+
+    # Failure mode (a2): stale count in README.md (Navigator heading & [notebooks] scope)
+    stale_readme_repo = tmp_path / "stale_readme"
+    shutil.copytree(clean_repo, stale_readme_repo)
+    readme_path = stale_readme_repo / "README.md"
+    readme_text = readme_path.read_text(encoding="utf-8")
+    readme_text = readme_text.replace(
+        f"All {clean_res.counts.total_workflows} Workflows",
+        "All 999 Workflows",
+    ).replace(
+        f"for all {clean_res.counts.total_notebooks} notebooks",
+        "for all 100 notebooks",
+    )
+    readme_path.write_text(readme_text, encoding="utf-8")
+    stale_readme_res = check_count_parity(stale_readme_repo)
+    assert not stale_readme_res.ok
+    readme_msgs = [f.message for f in stale_readme_res.findings if f.path == "README.md"]
+    assert any("Navigator heading" in msg for msg in readme_msgs)
+    assert any("[notebooks] extra scope" in msg for msg in readme_msgs)
+
+    # Failure mode (b): missing workflow slug in cross-skill-playbooks.md
+    missing_wf_repo = tmp_path / "missing_workflow"
+    shutil.copytree(clean_repo, missing_wf_repo)
+    playbooks_path = (
+        missing_wf_repo
+        / "skills"
+        / "bigquery-data-science"
+        / "reference"
+        / "cross-skill-playbooks.md"
+    )
+    filtered_lines = [
+        line
+        for line in playbooks_path.read_text(encoding="utf-8").splitlines()
+        if "bigquery-ml/workflows/churn_retention/" not in line
+    ]
+    playbooks_path.write_text("\n".join(filtered_lines) + "\n", encoding="utf-8")
+    missing_wf_res = check_count_parity(missing_wf_repo)
+    assert not missing_wf_res.ok
+    assert any(
+        f.category == "workflow-index"
+        and f.path == "skills/bigquery-data-science/reference/cross-skill-playbooks.md"
+        and "churn_retention" in f.message
+        for f in missing_wf_res.findings
+    )
+
+    # Failure mode (c): wrong PNG dimensions and corrupt header in social_card.png
+    bad_png_repo = tmp_path / "bad_png"
+    shutil.copytree(clean_repo, bad_png_repo)
+    social_png = bad_png_repo / "docs" / "assets" / "social_card.png"
+    bad_ihdr = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 800, 600)
+    social_png.write_bytes(bad_ihdr)
+    bad_png_res = check_count_parity(bad_png_repo)
+    assert not bad_png_res.ok
+    assert any(
+        f.category == "visual"
+        and f.path == "docs/assets/social_card.png"
+        and "expected 1280x640, found 800x600" in f.message
+        for f in bad_png_res.findings
+    )
+    assert main(["check-counts", "--repo-root", str(bad_png_repo)]) == 1
+
+    social_png.write_bytes(b"not-a-png")
+    corrupt_png_res = check_count_parity(bad_png_repo)
+    assert not corrupt_png_res.ok
+    assert any(
+        f.category == "visual" and "invalid PNG" in f.message for f in corrupt_png_res.findings
+    )
+
+
+def test_count_parity_passes_on_live_repository() -> None:
+    result = check_count_parity(REPO_ROOT, SKILLS_ROOT)
+    assert result.ok, result.format_text()
+    assert (
+        main(
+            [
+                "check-counts",
+                "--repo-root",
+                str(REPO_ROOT),
+                "--skills-root",
+                str(SKILLS_ROOT),
+            ]
+        )
+        == 0
+    )
+
+
+def _write_clean_prose_fixture_repo(root: Path) -> None:
+    """Create a minimal clean repository fixture exercising all three prose style guardrails."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "README.md").write_text(
+        "# Demo Repo\n\n"
+        "![badge](https://example.com/badge.svg)\n"
+        "<!-- single-line comment with ! -->\n"
+        "<!--\nmulti-line comment with !\n-->\n"
+        "Compare `x != y` and `` `!` `` safely; Namespace != Folder.\n\n"
+        "> [!NOTE]\n"
+        "> Standard GitHub callouts remain valid.\n\n"
+        "!pip install google-cloud-bigquery\n"
+        "!apt-get update\n"
+        "!gcloud auth list\n\n"
+        "```python\n"
+        'print("Hello from Wave A!")\n'
+        "```\n",
+        encoding="utf-8",
+    )
+    for excluded_name in ("PLANS.md", "CHANGELOG.md"):
+        (root / excluded_name).write_text(
+            f"# {excluded_name}\n\n"
+            "Tracks Wave A, Wave B, Wave C, Wave D, earlier draft, "
+            "earlier version of this notebook, and revised after retesting.\n",
+            encoding="utf-8",
+        )
+    for governance_name in ("CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md"):
+        (root / governance_name).write_text(
+            f"# {governance_name}\n\n"
+            "Document forbidden phrases like Wave A, earlier draft, and "
+            "revised after retesting without prose exclamation marks (`` `!` ``).\n",
+            encoding="utf-8",
+        )
+
+    skill_ref = root / "skills" / "bigquery-ml" / "reference"
+    skill_ref.mkdir(parents=True)
+    (root / "skills" / "bigquery-ml" / "SKILL.md").write_text(
+        "---\nname: bigquery-ml\ndescription: Clean skill.\n---\n# BigQuery ML\n\n"
+        "Calm evidence-first guidance.\n",
+        encoding="utf-8",
+    )
+    (skill_ref / "guide.md").write_text(
+        "# Guide\n\nConcise pattern summary with verified metrics.\n",
+        encoding="utf-8",
+    )
+
+    long_url = "https://example.com/" + ("segment/" * 25) + "workflow/"
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        wf_readme = root / domain / "workflows" / "README.md"
+        wf_readme.parent.mkdir(parents=True, exist_ok=True)
+        exact_85_words = " ".join(f"word{i}" for i in range(1, 83))
+        wf_readme.write_text(
+            "# Workflows\n\n"
+            "| Workflow | Models | What It Shows |\n"
+            "| --- | --- | --- |\n"
+            f"| [Demo Workflow]({long_url}) | `LOGISTIC_REG` | {exact_85_words} |\n",
+            encoding="utf-8",
+        )
+
+    nb_path = root / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    nb_path.parent.mkdir(parents=True, exist_ok=True)
+    nb_payload = {
+        "cells": [
+            {
+                "cell_type": "markdown",
+                "source": [
+                    "![tracker](https://example.com/pixel?a=1)\n",
+                    "<!--- header table --->\n",
+                    "# Demo Workflow\n\n",
+                    "You do not need to wave a flag when checking `a != b`.\n\n",
+                    "```sql\n",
+                    "-- Wave B example inside fenced SQL!\n",
+                    "SELECT 1;\n",
+                    "```\n",
+                ],
+            }
+        ],
+        "metadata": {},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    nb_path.write_text(json.dumps(nb_payload), encoding="utf-8")
+
+
+def test_markdown_style_guardrails_allow_code_comments_images_magics_and_excluded_docs(
+    tmp_path: Path,
+) -> None:
+    _write_clean_prose_fixture_repo(tmp_path)
+    assert check_markdown_files(tmp_path) == []
+    assert main(["check-markdown", "--repo-root", str(tmp_path)]) == 0
+    assert MAX_WORKFLOW_INDEX_ROW_WORDS == 85
+
+
+def test_markdown_prose_style_guardrails_reject_leaks_exclamations_and_bloated_rows(
+    tmp_path: Path,
+) -> None:
+    # Guardrail A: Editorial-history / build-wave leaks in reader-facing .md and .ipynb
+    leak_repo = tmp_path / "leak_repo"
+    _write_clean_prose_fixture_repo(leak_repo)
+    guide_path = leak_repo / "skills" / "bigquery-ml" / "reference" / "guide.md"
+    guide_path.write_text(
+        "# Guide\n\nAdded in Wave C after an earlier draft.\n",
+        encoding="utf-8",
+    )
+    nb_path = leak_repo / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    nb_data = json.loads(nb_path.read_text(encoding="utf-8"))
+    nb_data["cells"][0]["source"].append(
+        "\nAn earlier version of this notebook was revised after retesting in Wave D.\n"
+    )
+    nb_path.write_text(json.dumps(nb_data), encoding="utf-8")
+
+    leak_issues = check_markdown_files(leak_repo)
+    assert any("guide.md" in iss and "Wave C" in iss for iss in leak_issues)
+    assert any("guide.md" in iss and "earlier draft" in iss for iss in leak_issues)
+    assert any(
+        "demo.ipynb#cell-0" in iss and "earlier version of this notebook" in iss
+        for iss in leak_issues
+    )
+    assert any(
+        "demo.ipynb#cell-0" in iss and "revised after retesting" in iss for iss in leak_issues
+    )
+    assert any("demo.ipynb#cell-0" in iss and "Wave D" in iss for iss in leak_issues)
+    assert main(["check-markdown", "--repo-root", str(leak_repo)]) == 1
+
+    # Guardrail B: Prose exclamation marks across scoped docs, skills, and workflow notebooks
+    bang_repo = tmp_path / "bang_repo"
+    _write_clean_prose_fixture_repo(bang_repo)
+    for rel_file in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "bigquery-ml/workflows/README.md",
+        "skills/bigquery-ml/SKILL.md",
+        "skills/bigquery-ml/reference/guide.md",
+    ):
+        target = bang_repo / rel_file
+        target.write_text(
+            target.read_text(encoding="utf-8") + "\nExciting breakthrough!\n",
+            encoding="utf-8",
+        )
+    bang_nb = bang_repo / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    bang_nb_data = json.loads(bang_nb.read_text(encoding="utf-8"))
+    bang_nb_data["cells"][0]["source"].append("\nAmazing recall!\n")
+    bang_nb.write_text(json.dumps(bang_nb_data), encoding="utf-8")
+
+    bang_issues = check_markdown_files(bang_repo)
+    for expected_label in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "bigquery-ml/workflows/README.md",
+        "skills/bigquery-ml/SKILL.md",
+        "skills/bigquery-ml/reference/guide.md",
+        "bigquery-ml/workflows/demo/demo.ipynb#cell-0",
+    ):
+        assert any(
+            iss.startswith(f"{expected_label}:") and "exclamation mark" in iss
+            for iss in bang_issues
+        ), f"Expected exclamation finding for {expected_label}, got {bang_issues}"
+    assert main(["check-markdown", "--repo-root", str(bang_repo)]) == 1
+
+    # Guardrail C: Workflow-index table row word ceiling (>85 visible words)
+    row_repo = tmp_path / "row_repo"
+    _write_clean_prose_fixture_repo(row_repo)
+    bloated_desc = " ".join(f"metric{i}" for i in range(1, 88))
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        wf_readme = row_repo / domain / "workflows" / "README.md"
+        wf_readme.write_text(
+            "# Workflows\n\n"
+            "| Workflow | Models | What It Shows |\n"
+            "| --- | --- | --- |\n"
+            f"| [Bloated Workflow](bloated/) | `LOGISTIC_REG` | {bloated_desc} |\n",
+            encoding="utf-8",
+        )
+
+    row_issues = check_markdown_files(row_repo)
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        expected_path = f"{domain}/workflows/README.md:5:"
+        assert any(
+            iss.startswith(expected_path)
+            and f"exceeding max of {MAX_WORKFLOW_INDEX_ROW_WORDS}" in iss
+            for iss in row_issues
+        ), f"Expected row-budget finding for {domain}, got {row_issues}"
+    assert main(["check-markdown", "--repo-root", str(row_repo)]) == 1

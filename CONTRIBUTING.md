@@ -1,6 +1,6 @@
 # Contributing to `bigquery-data-science`
 
-Thank you for your interest in contributing to `bigquery-data-science`. This repository unifies **108 live-executed BigQuery ML and BigQuery AI notebooks and SQL scripts**, **4-Lens Agent Skills** (`skills/`), and the **zero-dependency `bigquery-data-science` Python CLI and stdio MCP server** (`src/bigquery_data_science/`).
+Thank you for your interest in contributing to `bigquery-data-science`. This repository unifies **116 live-executed BigQuery ML and BigQuery AI topic notebooks and SQL scripts**, **4-Lens Agent Skills** (`skills/`), and the **zero-dependency `bigquery-data-science` Python CLI and stdio MCP server** (`src/bigquery_data_science/`).
 
 Issues and pull requests for bug fixes, documentation improvements, release-note updates, and workflow enhancements are welcome.
 
@@ -26,8 +26,8 @@ uv run ruff format --check src tests && \
 
 - **Formatted, Linted & Typed:** `ruff format --check src tests`, `ruff check src tests`, and `mypy src` (strict mode) must exit with zero errors.
 - **Tested:** `uv run pytest -q` runs the offline unit test suite covering version parity, README link rewriting, `uv.lock` public index hygiene, the skill installer, catalog `lookup`/`search`/`triage`, the stdio MCP server, and all maintainer tooling checks.
-- **Skills & Reference Sweep:** `uv run bigquery-data-science sweep` validates all 4 skills (`validate --all`), markdown links and `#anchors` (`check-links`), `RESOURCES.md` coverage (`check-reference`), H2-sliced syntax cards (`check-syntax-sync`), model version pins (`check-pinned-models`), extracted notebook narratives (`check-narratives`), status labels (`check-status-labels`), bidirectional cross-references (`check-crossrefs`), numeric prose claims (`check-notebook-claims`), code-cell output hygiene (`sanitize-notebooks --check`), Markdown/Mermaid compilation (`check-markdown`), and `.ipynb` $\to$ `.sql` companion parity & static SQL review (`check-sql-companions`).
-- **Headers:** `python3 architectures/headers/sync_headers.py --check` verifies all 112 notebooks and 21 domain markdown files carry current `statmike/bigquery-data-science` headers.
+- **Skills & Reference Sweep:** `uv run bigquery-data-science sweep` validates all 4 skills (`validate --all`), markdown links and `#anchors` (`check-links`), `RESOURCES.md` coverage (`check-reference`), H2-sliced syntax cards (`check-syntax-sync`), model version pins (`check-pinned-models`), extracted notebook narratives (`check-narratives`), status labels (`check-status-labels`), bidirectional cross-references (`check-crossrefs`), numeric prose claims (`check-notebook-claims`), code-cell output hygiene (`sanitize-notebooks --check`), Markdown/Mermaid compilation and prose style guardrails (`check-markdown`), `.ipynb` $\to$ `.sql` companion parity & static SQL review (`check-sql-companions`), and count, workflow-index, and visual parity (`check-counts`).
+- **Headers:** `python3 architectures/headers/sync_headers.py --check` verifies all 120 notebooks and 22 domain markdown files carry current `statmike/bigquery-data-science` headers.
 - **Cold-Install Smoke Gate:** `./scripts/check_install.sh` builds the wheel and sdist via `uv build`, verifies the wheel is `< 2.0 MB` with zero `.ipynb` files, installs it into an isolated virtualenv, and exercises the CLI and stdio MCP server.
 - **Optional Local Pre-Commit Hooks:** Run `uv run pre-commit install` once after cloning to run `ruff format --check`, `ruff check`, `mypy`, and `bigquery-data-science sweep` automatically on `git commit` (configured in [`.pre-commit-config.yaml`](.pre-commit-config.yaml)).
 
@@ -48,12 +48,48 @@ To keep `bigquery-data-science` easy for humans to read and deterministic for ag
    - Add new CLI capabilities via opt-in flags, and add new BigQuery features to existing notebooks/SQL scripts as additional numbered steps or examples rather than deleting foundational examples.
 2. **Simple Code & Simple English:**
    - **Python & SQL:** Prefer flat control flow, descriptive identifiers, named module-level constants instead of magic literals, full type annotations (`mypy --strict`), and small single-purpose functions. SQL scripts should use clear CTE stages and brief inline comments explaining *why* options are set.
-   - **Prose:** Open every section with a plain-English summary (*what it does, when to use it, and what it requires*) before diving into syntax tables or edge cases. Prefer short sentences and comparison tables over dense paragraphs.
+   - **Prose:** Open every section with a plain-English summary (*what it does, when to use it, and what it requires*) before diving into syntax tables or edge cases. Prefer short sentences and comparison tables over dense paragraphs (see [Writing Style & Plain-English Guide](#writing-style--plain-english-guide)).
 3. **Vertical-First Mermaid Diagrams (`flowchart TD`):**
    - Wide horizontal diagrams (`flowchart LR` or rows with 4+ nodes side-by-side) force GitHub and Markdown viewers to shrink the entire SVG to fit the page width, making node text tiny and hard to read.
    - Always orient the primary flow **vertically (`flowchart TD`)**, keep horizontal width to **at most 3 nodes per rank** (stacking larger sets into vertical `subgraph` blocks), wrap node labels at ~35–45 characters using `<br/>`, and quote labels containing parentheses or brackets (`id["Label (Detail)"]`).
 4. **Clean Markdown, Mermaid & Table Compilation:**
    - Every Markdown file and notebook Markdown cell must render cleanly on GitHub: balanced code fences, valid GFM table delimiter rows with matching column counts across every row, no unescaped `|` characters inside table cells, and 100% resolved relative links and `#anchors`.
+
+## Writing Style & Plain-English Guide
+
+Write for a busy human practitioner first. Clear, structured prose helps human readers scan quickly and gives AI agents cleaner context at the same time.
+
+### Core Rules
+
+1. **Open with the problem and takeaway:**
+   - Start every page, section, and workflow with *what problem it solves*, *when to use it*, and *the core takeaway* in plain English before showing SQL syntax, options, or benchmark metrics.
+   - Prefer two short, direct sentences over one clause-stacked sentence with four parentheticals.
+2. **Match detail density to the reading layer:**
+   - **Landing READMEs & `workflows/README.md`:** Target **30–60 words** and **at most 3 parentheticals** per workflow table row (`check-markdown` enforces a hard ceiling of **85 visible words** per data row in `bigquery-ml/workflows/README.md` and `bigquery-ai/workflows/README.md`). Name the problem, the SQL pattern, and **1–2 headline proof numbers**; keep intermediate splits and full decimal tables inside the notebook.
+   - **Lens 2 skill guides (`skills/*/reference/*.md`):** Write **2–3 crisp sentences** per pattern covering when to choose it, the critical SQL gotcha, and the headline proof. Avoid run-on sentences packed with 15+ floats.
+   - **Notebook markdown cells (`.ipynb` and Lens 4 `skills/*/narrative/*.md`):** Use conversational, textbook-clear narration that explains *why* a step exists before each code cell and interprets *what the output means* right after, without re-reciting whole tables already displayed above. Every cited high-precision number must match an executed cell output (`check-notebook-claims`).
+3. **Define acronyms on first use and use plain-English names:**
+   - Spell out technical terms before abbreviating in human-facing prose: *out-of-time* before `OOT`, *point-in-time* before `PIT`, *Expected Calibration Error* before `ECE`, *Jensen-Shannon divergence* before `JSD`, and *Precision-Recall AUC* before `PR-AUC`. Write *per-transaction* instead of `per-tx`.
+   - Replace internal experiment shorthand such as `Arm A` / `Arm B` in READMEs and skill guides with plain descriptions (for example, *leaky latest-row join* vs. *honest point-in-time join*).
+4. **Keep a calm, evidence-first voice:**
+   - Let measured numbers speak for themselves: zero hype, zero customer or brand names, and zero exclamation marks (`` `!` ``) in reader-facing prose (enforced mechanically by `check-markdown`).
+   - Write every notebook, README, and skill guide in present tense as a self-contained artifact. Keep internal build-phase labels (`Wave A`–`Wave D`) and draft or retraction history (`earlier draft`, `earlier version of this notebook`, `revised after retesting`) strictly inside `PLANS.md` and `CHANGELOG.md` (enforced by `check-markdown`).
+
+### Before / After Examples
+
+**1. Landing-page workflow table row**
+
+- **Before** (dense acronyms, stacked parentheticals, every intermediate metric):
+  > Chronological 80/20 OOT hybrid cascade (56,962 rows, 75 frauds, 0.13% prevalence): Stage-1 `BOOSTED_TREE_CLASSIFIER` (`auto_class_weights = TRUE`, 4.3x inflation) + inline SQL Bayes recalibration (Brier -33.4%, log loss -41.4%) clears 98% of traffic at $0.00 AI tokens and routes only the Top 2% grey zone (1,139 rows, 85.3% capture, 64/75 frauds) to `TabFM 1.1` (`n_ensembles => 1`), reaching `PR-AUC = 0.7899` and `Brier = 0.000431` at 25.6x lower live spend (49.7x at 10M rows, per-tx cost).
+- **After** (scannable plain English, 1–2 headline proof numbers):
+  > Two-stage out-of-time fraud filter pairing a fast `BOOSTED_TREE_CLASSIFIER` with `TabFM 1.1`. Inline SQL Bayes recalibration clears 98% of transactions at zero AI token cost and routes only the top 2% uncertain rows to `TabFM 1.1`, reaching `0.7899` Precision-Recall AUC at `25.6x` lower token spend.
+
+**2. Skill Playbook / guide summary**
+
+- **Before** (single run-on metric wall with bare acronyms and arm labels):
+  > Live proof in `unstructured_feature_store.ipynb` shows `ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` wipes 1,002/1,177 (85.1%) sparse embeddings while two-table PIT `LEFT JOIN` keeps 0 wipes and 223 cold-start rows, lifting OOT ROC-AUC to 0.8318, PR-AUC to 0.7498, and F1 to 0.6207 vs. leaky Arm A (0.4626 F1) with 0.0 `ML.FEATURES_AT_TIME` parity.
+- **After** (two clear sentences with the critical SQL gotcha and headline proof):
+  > Store dense tabular features and sparse text embeddings in separate tables joined with `LEFT JOIN` so point-in-time retrieval never overwrites `ARRAY<FLOAT64>` vectors with empty arrays under `ignore_feature_nulls => TRUE`. On held-out evaluation, the honest point-in-time join reaches `0.8318` ROC-AUC and `0.6207` F1 compared to `0.4626` F1 for a leaky latest-row join.
 
 ## Releasing
 
@@ -106,8 +142,8 @@ Then add the `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`, re-lock with `
 
 ### 4. Patch / Hotfix Releases & CI Refusals
 
-- For patch releases (`X.Y.Z+1`), branch from `main` (or from `vX.Y.Z`), apply the fix, bump all 7 version locations, and tag `vX.Y.Z+1`.
-- CI and `release.yml` automatically refuse any build where the 7 version locations disagree, where `README.md` has broken or un-rewritten relative links, where the wheel exceeds `2.0 MB` or contains `.ipynb` files, or where the git tag does not match `pyproject.toml`.
+- For patch releases (`X.Y.Z+1`), branch from `main` (or from `vX.Y.Z`), apply the fix, bump all lockstep version locations, and tag `vX.Y.Z+1`.
+- CI and `release.yml` automatically refuse any build where lockstep version locations disagree, where `README.md` has broken or un-rewritten relative links, where the wheel exceeds `2.0 MB` or contains `.ipynb` files, or where the git tag does not match `pyproject.toml`.
 
 ## Contributor License Agreement
 

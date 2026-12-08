@@ -19,7 +19,7 @@
 
 **Launch stage:** the TimesFM branch is GA, with the `TimesFM 3.0` model option in Preview. The TabFM branch is Preview per the 2026-08-31 BigQuery release note, though the reference page carries no Preview banner.
 
-**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction)
+**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate) | `setup` (Setup guide)
 
@@ -82,12 +82,12 @@ The arguments you pass select the branch:
 
 | Arguments | Branch | What gets evaluated |
 |---|---|---|
-| `data_col` + `timestamp_col` | **TimesFM** | a forecast generated from the history relation, scored against the actuals relation |
-| `label_col` | **TabFM** | tabular predictions scored against ground-truth labels, from the same two relations `AI.PREDICT` takes |
+| `data_col` + `timestamp_col` (optional `model`, `id_cols`, `horizon`, `context_window`) | **TimesFM** | a forecast generated from the history relation, scored against the actuals relation |
+| `label_col` (optional `model`, `n_ensembles`) | **TabFM** | tabular predictions scored against ground-truth labels, from the same two relations `AI.PREDICT` takes |
 
 The branches are mutually exclusive. Supplying arguments from both raises `AI.EVALUATE expects either timestamp_col and data_col to be provided for TimesFM forecasting tasks, or label_col for tabular classification/regression tasks.`
 
-Examples 1–4 use the TimesFM branch; examples 5–6 use the TabFM branch. Neither branch needs a connection, a `CREATE MODEL`, or an endpoint.
+Examples 1–4 use the TimesFM branch; examples 5–7 use the TabFM branch. Neither branch needs a connection, a `CREATE MODEL`, or an endpoint.
 
 ### Setup: Split data into history and actuals
 
@@ -249,7 +249,7 @@ The label column's type picks the task. `body_mass_g` is `FLOAT64`, so this is r
 - The prediction relation must carry the ground-truth label column; that is what the metrics are computed against
 - Hand this identical relation pair and the identical `label_col` to `AI.PREDICT` and these metrics describe that run
 - The split uses `FARM_FINGERPRINT`, not `RAND()`, so the same rows land in the same partition on every run — 239 training rows and 94 held-out rows
-- **TabFM 1.1 scale & speed (`2026-11-23`):** supports up to **`80,000` sampled training rows** (up from the old `10,000`-row OOM ceiling) and **`128` feature columns** (up from `50`), returning interactive evaluations in **`~1–2 seconds`** (up to 50× faster than TabFM 1.0). Token-based billing is active since `2026-11-17` and visible per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'`
+- **Model version, ensembles & billing (TabFM 1.1):** optional `model => 'TabFM 1.1' | 'TabFM 1.0'` (default `'TabFM 1.1'`) and `n_ensembles => INT64` (`[1, 32]`, default `4`, TabFM 1.1 only; example 7). TabFM 1.1 supports up to **`80,000` sampled training rows** and **`128` feature columns** at `~1–3 seconds` interactive latency; active token billing (effective `2026-11-17`) appears per job in `INFORMATION_SCHEMA.JOBS.gen_ai_stats` under `endpoint = 'TabFM-1.1'` (or `'TabFM-1.0'`).
 
 ```python
 query = """
@@ -301,11 +301,110 @@ print(f'Metrics returned: {list(df.columns)}')
 df
 ```
 
+### 7. TabFM: pinning `model` and tuning `n_ensembles`
+
+The TabFM branch accepts optional `model` and `n_ensembles` arguments alongside `label_col`:
+
+```sql
+AI.EVALUATE(
+  { TABLE TRAINING_TABLE | (TRAINING_QUERY) },
+  { TABLE PREDICTION_TABLE | (PREDICTION_QUERY) },
+  label_col => 'LABEL_COL'
+  [, model => 'TabFM 1.1' | 'TabFM 1.0']
+  [, n_ensembles => INT64]
+)
+```
+
+- `model` defaults to `'TabFM 1.1'` and also accepts `'TabFM 1.0'`.
+- `n_ensembles` accepts `[1, 32]` (default `4`, **TabFM 1.1 only**) and scales billed tokens linearly (`1x`, `4x`, `8x`) in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`. Passing `n_ensembles` with `model => 'TabFM 1.0'` fails at analysis time with `Ensemble is not supported for model TabFM 1.0.`.
+
+Even with explicit `model` pinning, `AI.EVALUATE` still runs a fresh TabFM inference pass on every call and omits per-row predictions, `roc_auc`, and per-slice breakdowns. When you already need predictions, materialize `AI.PREDICT` once and score that table with `bigquery-ml/functions/evaluation` (`ML.METRICS`) to avoid paying TabFM token billing twice and to compute sliced (`segment_by_cols`) or custom-cutoff metrics (or `roc_auc` over `predicted_<label>_probs`).
+
+The cell below evaluates the penguins regression split (`239` training rows × `7` columns + `94` evaluation rows × `6` feature columns = `2,237` input tokens and `94` output tokens per pass) across `TabFM 1.0` and `TabFM 1.1` (`n_ensembles` `1`, default `4`, and `8`) alongside `gen_ai_stats` token counts.
+
+```python
+import time
+
+base_eval_sql = """
+WITH penguins AS (
+  SELECT
+    species, island, culmen_length_mm, culmen_depth_mm, flipper_length_mm, sex, body_mass_g,
+    IF(ABS(MOD(FARM_FINGERPRINT(FORMAT('%t', t)), 10)) < 7, 'TRAIN', 'TEST') AS split
+  FROM `bigquery-public-data.ml_datasets.penguins` AS t
+  WHERE body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')
+)
+SELECT *
+FROM AI.EVALUATE(
+  (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TRAIN'),
+  (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TEST'),
+  label_col => 'body_mass_g'{extra_args}
+)
+"""
+
+configs = [
+    ('TabFM 1.0 (pinned)', ", model => 'TabFM 1.0'"),
+    ('TabFM 1.1 (n_ensembles=1)', ", model => 'TabFM 1.1', n_ensembles => 1"),
+    ('TabFM 1.1 (default / 4)', ", model => 'TabFM 1.1'"),
+    ('TabFM 1.1 (n_ensembles=8)', ", model => 'TabFM 1.1', n_ensembles => 8"),
+]
+
+no_cache = bigquery.QueryJobConfig(use_query_cache=False)
+runs = []
+for label, extra in configs:
+    t0 = time.time()
+    job = client.query(base_eval_sql.format(extra_args=extra), job_config=no_cache)
+    row = job.to_dataframe().iloc[0]
+    runs.append({
+        'config': label,
+        'job_id': job.job_id,
+        'latency_s': round(time.time() - t0, 2),
+        'mae': round(float(row['mean_absolute_error']), 2),
+        'r2_score': round(float(row['r2_score']), 4),
+    })
+
+id_list = ', '.join(f"'{r['job_id']}'" for r in runs)
+stats_sql = f"""
+SELECT
+  job_id,
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS billed_input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS billed_output_tokens
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE job_id IN ({id_list})
+  AND statement_type != 'SCRIPT'
+  AND es.endpoint LIKE 'TabFM%'
+"""
+stats_df = pd.DataFrame()
+for _ in range(8):
+    time.sleep(2)
+    stats_df = client.query(stats_sql).to_dataframe()
+    if len(stats_df) >= len(runs):
+        break
+
+summary = pd.DataFrame(runs).merge(stats_df, on='job_id', how='left').drop(columns=['job_id'])
+base_in = int(summary['billed_input_tokens'].min())
+summary['token_scale'] = summary['billed_input_tokens'].apply(
+    lambda x: f'{int(round(x / base_in))}x' if pd.notna(x) else None
+)
+display(summary)
+
+# Analysis-time guard: n_ensembles is rejected on TabFM 1.0
+try:
+    client.query(
+        base_eval_sql.format(extra_args=", model => 'TabFM 1.0', n_ensembles => 4"),
+        job_config=no_cache,
+    ).result()
+except Exception as e:
+    print('TabFM 1.0 + n_ensembles ->', str(e).splitlines()[0])
+```
+
 ### Two branches, two output shapes
 
 | | TimesFM branch | TabFM branch |
 |---|---|---|
 | Selected by | `data_col` + `timestamp_col` | `label_col` |
+| Model & tuning args | `model` (`'TimesFM 2.5'` / `'TimesFM 3.0'`), `id_cols`, `horizon`, `context_window` | `model` (`'TabFM 1.1'` / `'TabFM 1.0'`), `n_ensembles` (`1`–`32`, TabFM 1.1 only) |
 | Rows returned | one per `id_cols` combination, one when `id_cols` is omitted | always one |
 | Numeric metrics | `mean_absolute_error`, `mean_squared_error`, `root_mean_squared_error`, `mean_absolute_percentage_error`, `symmetric_mean_absolute_percentage_error`, `mean_absolute_scaled_error` | `mean_absolute_error`, `mean_squared_error`, `mean_squared_log_error`, `median_absolute_error`, `r2_score`, `explained_variance` |
 | Categorical metrics | — | `precision`, `recall`, `accuracy`, `f1_score` |
@@ -349,7 +448,7 @@ FROM AI.EVALUATE(
 ---
 ## Examples — BigFrames
 
-`bigframes.bigquery.ai.evaluate()` (available in `bigframes 2.51.0+`, alongside `bigframes.bigquery.ai.predict()`) wraps `AI.EVALUATE`, or you can execute the full SQL directly via `bpd.read_gbq_query()` as shown below — useful when pairing `WITH` splits or checking both TimesFM and TabFM branches.
+`bigframes.bigquery.ai.evaluate()` (available in `bigframes 2.51.0`, alongside `bigframes.bigquery.ai.predict()`) wraps `AI.EVALUATE`, though in `bigframes 2.51.0` its TabFM mode (`label_col`) does not forward `model` and does not expose `n_ensembles`. Execute the SQL directly via `bpd.read_gbq_query()` (as shown below) or `%%bigquery` when pinning TabFM `model`, setting `n_ensembles`, or pairing `WITH` splits.
 
 **Note:** `bigframes.ml.forecasting.ARIMAPlus.evaluate()` exists but uses ARIMA_PLUS, not TimesFM.
 

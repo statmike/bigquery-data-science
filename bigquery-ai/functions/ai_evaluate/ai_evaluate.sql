@@ -11,6 +11,17 @@
 --   The two sets are mutually exclusive. label_col is required on the TabFM
 --   branch, unlike AI.PREDICT where it defaults to 'label'. A numeric label_col
 --   evaluates regression, a STRING or BOOL label_col evaluates classification.
+-- TabFM branch syntax (Preview):
+--   AI.EVALUATE(
+--     { TABLE TRAINING_TABLE | (TRAINING_QUERY) },
+--     { TABLE PREDICTION_TABLE | (PREDICTION_QUERY) },
+--     label_col => 'LABEL_COL'
+--     [, model => 'TabFM 1.1' | 'TabFM 1.0' ]
+--     [, n_ensembles => INT64 ]
+--   )
+--   model defaults to 'TabFM 1.1'; n_ensembles accepts [1, 32] (default 4,
+--   TabFM 1.1 only; rejected on 'TabFM 1.0' with:
+--   Ensemble is not supported for model TabFM 1.0.).
 --
 -- Returns (TimesFM): mean_absolute_error, mean_squared_error, root_mean_squared_error,
 --          mean_absolute_percentage_error, symmetric_mean_absolute_percentage_error,
@@ -32,9 +43,9 @@
 --
 -- TabFM 1.1 limits (default since 2026-11-23): up to 80,000 sampled training
 --   rows (up from 10,000), at most 128 feature columns (up from 50), and at
---   most 10 classes. Interactive latency ~1-2s; token billing active 2026-11-17
+--   most 10 classes. Interactive latency ~1-3s; token billing active 2026-11-17
 --   (inspectable per job in INFORMATION_SCHEMA.JOBS.gen_ai_stats under
---   endpoint = 'TabFM-1.1').
+--   endpoint = 'TabFM-1.1' or 'TabFM-1.0', scaling linearly with n_ensembles).
 --
 -- Reproducibility: behavior differs by branch.
 --   - TimesFM branch: NOT reproducible run to run, and pinning `model` does not
@@ -49,10 +60,13 @@
 --     window (every legal value swept), horizon truncation, or version mixing;
 --     mechanism unknown. Materialize the metric once, or when a number must be
 --     defensible recompute it from AI.FORECAST output with ordinary SQL.
---   - TabFM 1.1 branch: bit-identical across repeated uncached runs. Still
---     materialize AI.PREDICT output once and score it with ML.METRICS rather
---     than calling both AI.PREDICT and AI.EVALUATE, to avoid paying TabFM token
---     billing twice and to stay insulated against future silent model upgrades.
+--   - TabFM 1.1 branch: much tighter run-to-run variance than TabFM 1.0 (slight
+--     ensemble jitter remains on repeated uncached runs at default n_ensembles = 4)
+--     and supports explicit model => 'TabFM 1.1' pinning. Still materialize
+--     AI.PREDICT output once and score it with ML.METRICS rather than calling
+--     both AI.PREDICT and AI.EVALUATE, to avoid paying TabFM token billing
+--     twice and to get reproducible, sliced (segment_by_cols), or custom-cutoff
+--     metrics (or compute roc_auc over predicted_<label>_probs).
 --
 -- Full reference: ../../RESOURCES.md
 -- Official docs: https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate
@@ -181,3 +195,81 @@ FROM AI.EVALUATE(
   (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TEST'),
   label_col => 'sex'
 );
+
+
+-- =============================================================================
+-- Example 7: TabFM — pinning model ('TabFM 1.0' vs 'TabFM 1.1') and n_ensembles
+-- =============================================================================
+-- model defaults to 'TabFM 1.1' and also accepts 'TabFM 1.0'.
+-- n_ensembles accepts [1, 32] (default 4, TabFM 1.1 only) and scales billed
+-- tokens linearly (1x / 4x / 8x) in INFORMATION_SCHEMA.JOBS.gen_ai_stats.
+-- Setting n_ensembles on 'TabFM 1.0' fails at analysis time with:
+--   Ensemble is not supported for model TabFM 1.0.
+
+-- (a) Pinned TabFM 1.0 (1x tokens, legacy latency and 50-feature / 10k-row limits)
+WITH penguins AS (
+  SELECT
+    species, island, culmen_length_mm, culmen_depth_mm, flipper_length_mm, sex, body_mass_g,
+    IF(ABS(MOD(FARM_FINGERPRINT(FORMAT('%t', t)), 10)) < 7, 'TRAIN', 'TEST') AS split
+  FROM `bigquery-public-data.ml_datasets.penguins` AS t
+  WHERE body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')
+)
+SELECT *
+FROM AI.EVALUATE(
+  (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TRAIN'),
+  (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TEST'),
+  label_col => 'body_mass_g',
+  model => 'TabFM 1.0'
+);
+
+-- (b) Pinned TabFM 1.1 with n_ensembles => 1 (1x tokens — lowest token cost),
+--     default n_ensembles => 4 (4x tokens), or n_ensembles => 8 (8x tokens)
+WITH penguins AS (
+  SELECT
+    species, island, culmen_length_mm, culmen_depth_mm, flipper_length_mm, sex, body_mass_g,
+    IF(ABS(MOD(FARM_FINGERPRINT(FORMAT('%t', t)), 10)) < 7, 'TRAIN', 'TEST') AS split
+  FROM `bigquery-public-data.ml_datasets.penguins` AS t
+  WHERE body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')
+)
+SELECT *
+FROM AI.EVALUATE(
+  (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TRAIN'),
+  (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TEST'),
+  label_col => 'body_mass_g',
+  model => 'TabFM 1.1',
+  n_ensembles => 1  -- compare with 4 (default) or 8
+);
+
+-- (c) Unsupported combination: n_ensembles on TabFM 1.0 fails at analysis time
+--     with: Ensemble is not supported for model TabFM 1.0.
+--     Commented out so static SQL review (review-sql) stays clean.
+-- WITH penguins AS (
+--   SELECT
+--     species, island, culmen_length_mm, culmen_depth_mm, flipper_length_mm, sex, body_mass_g,
+--     IF(ABS(MOD(FARM_FINGERPRINT(FORMAT('%t', t)), 10)) < 7, 'TRAIN', 'TEST') AS split
+--   FROM `bigquery-public-data.ml_datasets.penguins` AS t
+--   WHERE body_mass_g IS NOT NULL AND sex IN ('MALE', 'FEMALE')
+-- )
+-- SELECT *
+-- FROM AI.EVALUATE(
+--   (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TRAIN'),
+--   (SELECT * EXCEPT(split) FROM penguins WHERE split = 'TEST'),
+--   label_col => 'body_mass_g',
+--   model => 'TabFM 1.0',
+--   n_ensembles => 4
+-- );
+
+-- (d) Inspect billed TabFM tokens and endpoint ('TabFM-1.0' vs 'TabFM-1.1')
+--     for recent jobs via INFORMATION_SCHEMA.JOBS.gen_ai_stats
+SELECT
+  job_id,
+  es.endpoint,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.prompt_tokens_details) AS d) AS billed_input_tokens,
+  (SELECT SUM(d.token_count) FROM UNNEST(es.candidates_tokens_details) AS d) AS billed_output_tokens
+FROM `region-us`.INFORMATION_SCHEMA.JOBS,
+  UNNEST(gen_ai_stats.endpoint_stats) AS es
+WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)
+  AND statement_type != 'SCRIPT'
+  AND es.endpoint LIKE 'TabFM%'
+ORDER BY creation_time DESC
+LIMIT 10;

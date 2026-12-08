@@ -1,10 +1,10 @@
 {
   "name": "bigquery-ai",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "source_project": "bigquery-ai",
   "narrative_sources": {},
-  "generated_date": "2026-12-05",
-  "source_commit": "4ae6a77",
+  "generated_date": "2026-12-08",
+  "source_commit": "0ff533b",
   "reference_files": [
     "augmented-analytics.md",
     "cloud-ai-service-models.md",
@@ -109,6 +109,7 @@
     "ml_understand_text.md",
     "multimodal_analysis.md",
     "rag_pipeline.md",
+    "rare_fraud_detection.md",
     "semantic_search.md",
     "tabular_prediction.md",
     "time_series_intelligence.md",

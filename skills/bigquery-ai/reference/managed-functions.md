@@ -78,6 +78,7 @@ Full extracted notebook walkthroughs live in this skill's `narrative/` folder �
 - [`narrative/ai_classify.md`](../narrative/ai_classify.md) (source: `functions/ai_classify/`)
 - [`narrative/ai_agg.md`](../narrative/ai_agg.md) (source: `functions/ai_agg/`)
 - [`narrative/ai_translate.md`](../narrative/ai_translate.md) (source: `functions/ai_translate/`)
+- **Cross-skill worked workflows (`../../bigquery-ml/narrative/`):** [`teacher_student_distillation.md`](../../bigquery-ml/narrative/teacher_student_distillation.md) (bootstraps `550` `AI.CLASSIFY` `gemini-3.8-flash` teacher labels for `$0.2494` and distills into zero-token `ML.TF_IDF` and `embeddinggemma-300m` `LOGISTIC_REG` students, cutting `1M`-row spend from `$458.26` to `$0.26`, `1,734x`–`1,769x` cheaper) · [`mlops_monitoring_finops.md`](../../bigquery-ml/narrative/mlops_monitoring_finops.md) (feeds `17` structured `ML.VALIDATE_DATA_DRIFT` and `ML.METRICS` rows into typed `AI.AGG` `NOT NULL OPTIONS`, comparing `gemini-3.8-flash` `$5.34`/1k runs vs. `gemini-4-neon` `$55.93`/1k runs in `gen_ai_stats`).
 
 Full syntax/options tables: see the source repo at `bigquery-ai/reference/managed-functions.md`, indexed from `bigquery-ai/RESOURCES.md`.
 

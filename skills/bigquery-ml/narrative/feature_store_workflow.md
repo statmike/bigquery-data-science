@@ -23,7 +23,7 @@ Then it asks the question that actually matters, which is not "which offline num
 
 **Data:** [`bigquery-public-data.thelook_ecommerce`](https://console.cloud.google.com/marketplace/product/bigquery-public-data/thelook-ecommerce).
 
-**Related content:** `functions/feature_store` (`functions/feature_store/`) covers the two retrieval functions in detail — the table shapes, the arguments, and the failure modes. Read it first if the calls here look unfamiliar. `workflows/churn_retention` (`workflows/churn_retention/`) predicts a different label on the same orders; `workflows/cross_validation` (`workflows/cross_validation/`) uses the same deterministic hash-split idiom.
+**Related content:** `functions/feature_store` (`functions/feature_store/`) covers the two retrieval functions in detail — the table shapes, the arguments, and the failure modes. Read it first if the calls here look unfamiliar. `workflows/unstructured_feature_store` (`workflows/unstructured_feature_store/`) extends this pattern to timestamped `AI.EMBED` vectors and `AI.GENERATE` signals, proving the `ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` silent empty-array wipe and fixing it with two separate feature tables + `LEFT JOIN`. `workflows/churn_retention` (`workflows/churn_retention/`) predicts a different label on the same orders; `workflows/cross_validation` (`workflows/cross_validation/`) uses the same deterministic hash-split idiom.
 
 **References:** `reference/model-free-functions.md` (Full reference) | [`ML.ENTITY_FEATURES_AT_TIME`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-entity-feature-time) | [`ML.FEATURES_AT_TIME`](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-feature-time) | `setup` (Setup guide)
 

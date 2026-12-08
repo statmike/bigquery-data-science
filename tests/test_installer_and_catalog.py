@@ -66,9 +66,9 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     }
     assert by_name["bigquery-data-science"]["reference_count"] == 2
     assert by_name["bigquery-ml"]["syntax_count"] == 93
-    assert by_name["bigquery-ml"]["narrative_count"] == 62
+    assert by_name["bigquery-ml"]["narrative_count"] == 67
     assert by_name["bigquery-ai"]["syntax_count"] == 47
-    assert by_name["bigquery-ai"]["narrative_count"] == 48
+    assert by_name["bigquery-ai"]["narrative_count"] == 49
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
     assert by_name["bigquery-mlops"]["reference_count"] == 5
     assert by_name["bigquery-mlops"]["syntax_count"] == 0
@@ -1457,3 +1457,922 @@ def test_v0140_ai_rank_embeddinggemma2_neon_ai_index_and_finops_triage() -> None
         "CREATE AI INDEX idx_ai ON `p.d.kb_ai_index` (AUTO COLUMNS);"
     )
     assert not any(f.rule == "AI_INDEX_MUTUAL_EXCLUSIVITY" for f in distinct_tables.findings)
+
+
+def test_review_sql_tabfm_model_and_n_ensembles_guardrails() -> None:
+    valid_predict_queries = (
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 1)",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 32)",
+        "SELECT * FROM AI.PREDICT(TABLE train_t, TABLE pred_t, label_col => 'y', n_ensembles => 8)",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0')",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0');\n"
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 8);",
+    )
+    for query_text in valid_predict_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True, f"Unexpected errors for {query_text}: {review_result}"
+        assert review_result.error_count == 0
+
+    valid_evaluate_queries = (
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 1)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 32)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.0')",
+    )
+    for query_text in valid_evaluate_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True
+        assert review_result.error_count == 0
+        assert review_result.findings == []
+
+    tabfm_1_0_predict = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0', n_ensembles => 4)"
+    )
+    assert tabfm_1_0_predict.ok is False
+    tabfm_1_0_finding = next(
+        finding for finding in tabfm_1_0_predict.findings if finding.rule == "TABFM_1_0_ENSEMBLES"
+    )
+    assert tabfm_1_0_finding.severity == "ERROR"
+    assert "Ensemble is not supported for model TabFM 1.0." in tabfm_1_0_finding.message
+
+    tabfm_1_0_evaluate = review_sql(
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', n_ensembles => 1, model => 'TabFM 1.0')"
+    )
+    assert tabfm_1_0_evaluate.ok is False
+    assert any(
+        finding.rule == "TABFM_1_0_ENSEMBLES" and finding.severity == "ERROR"
+        for finding in tabfm_1_0_evaluate.findings
+    )
+
+    out_of_range_queries = (
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 0)",
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => -1)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 33)",
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1', n_ensembles => 64)",
+    )
+    for query_text in out_of_range_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is False
+        assert any(
+            finding.rule == "TABFM_ENSEMBLES_RANGE" and finding.severity == "ERROR"
+            for finding in review_result.findings
+        )
+
+    both_invalid = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0', n_ensembles => 0)"
+    )
+    assert both_invalid.ok is False
+    both_rules = {finding.rule for finding in both_invalid.findings if finding.severity == "ERROR"}
+    assert {"TABFM_1_0_ENSEMBLES", "TABFM_ENSEMBLES_RANGE"} <= both_rules
+
+    bogus_tabfm = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 9.9')"
+    )
+    assert bogus_tabfm.ok is False
+    assert any(
+        finding.rule == "DEPRECATED_MODEL_ENDPOINT" and finding.severity == "ERROR"
+        for finding in bogus_tabfm.findings
+    )
+
+
+def test_review_sql_tabfm_double_billing_unpinned_model_and_auto_class_weights() -> None:
+    # 1. TABFM_DOUBLE_BILLING (WARNING): AI.PREDICT + tabular AI.EVALUATE in one script
+    double_billed = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1');\n"
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1');"
+    )
+    assert double_billed.ok is True
+    assert double_billed.error_count == 0
+    double_findings = [f for f in double_billed.findings if f.rule == "TABFM_DOUBLE_BILLING"]
+    assert len(double_findings) == 1
+    assert double_findings[0].severity == "WARNING"
+    assert "ML.METRICS" in double_findings[0].remediation
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in double_billed.findings)
+
+    # Single-function scripts must NOT trigger TABFM_DOUBLE_BILLING
+    predict_only = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1')"
+    )
+    assert not any(f.rule == "TABFM_DOUBLE_BILLING" for f in predict_only.findings)
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in predict_only.findings)
+
+    eval_only = review_sql(
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE train_t, TABLE test_t, label_col => 'y', model => 'TabFM 1.1')"
+    )
+    assert eval_only.findings == []
+
+    # TimesFM forecasting AI.EVALUATE alongside AI.PREDICT must NOT trigger
+    # TABFM_DOUBLE_BILLING or TABFM_UNPINNED_MODEL
+    timesfm_plus_tabfm_queries = (
+        (
+            "SELECT * FROM AI.PREDICT("
+            "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');\n"
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist_t, TABLE act_t, data_col => 'sales', timestamp_col => 'dt');"
+        ),
+        (
+            "SELECT * FROM AI.PREDICT("
+            "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');\n"
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist_t, TABLE act_t, horizon => 14, id_cols => ['store_id']);"
+        ),
+        (
+            "SELECT * FROM AI.PREDICT("
+            "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');\n"
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist_t, TABLE act_t, model => 'TimesFM 2.5', context_window => 512);"
+        ),
+    )
+    for mixed_query in timesfm_plus_tabfm_queries:
+        mixed_res = review_sql(mixed_query)
+        assert mixed_res.ok is True
+        mixed_rules = {f.rule for f in mixed_res.findings}
+        assert "TABFM_DOUBLE_BILLING" not in mixed_rules, mixed_query
+        assert "TABFM_UNPINNED_MODEL" not in mixed_rules, mixed_query
+
+    # Commented-out AI.EVALUATE alongside AI.PREDICT must NOT trigger TABFM_DOUBLE_BILLING
+    commented_eval = review_sql(
+        "-- SELECT * FROM AI.EVALUATE(TABLE train_t, TABLE test_t, label_col => 'y');\n"
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.1');"
+    )
+    assert not any(f.rule == "TABFM_DOUBLE_BILLING" for f in commented_eval.findings)
+
+    # 2. TABFM_UNPINNED_MODEL (INFO): AI.PREDICT or tabular AI.EVALUATE omitting model =>
+    unpinned_predict = review_sql(
+        "SELECT * FROM AI.PREDICT(TABLE train_t, TABLE pred_t, label_col => 'y')"
+    )
+    assert unpinned_predict.ok is True
+    unpinned_predict_finding = next(
+        f for f in unpinned_predict.findings if f.rule == "TABFM_UNPINNED_MODEL"
+    )
+    assert unpinned_predict_finding.severity == "INFO"
+    assert "TabFM 1.1" in unpinned_predict_finding.remediation
+
+    unpinned_tabfm_eval = review_sql(
+        "SELECT * FROM AI.EVALUATE(TABLE train_t, TABLE test_t, label_col => 'y')"
+    )
+    assert unpinned_tabfm_eval.ok is True
+    unpinned_eval_finding = next(
+        f for f in unpinned_tabfm_eval.findings if f.rule == "TABFM_UNPINNED_MODEL"
+    )
+    assert unpinned_eval_finding.severity == "INFO"
+    assert "TabFM 1.1" in unpinned_eval_finding.remediation
+
+    # Nested subquery column named `model` must not suppress TABFM_UNPINNED_MODEL
+    nested_col_unpinned = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "(SELECT model, x, y FROM train_t), TABLE pred_t, label_col => 'y')"
+    )
+    assert any(
+        f.rule == "TABFM_UNPINNED_MODEL" and f.severity == "INFO"
+        for f in nested_col_unpinned.findings
+    )
+
+    # Explicit TabFM 1.0 or TabFM 1.1 pin suppresses TABFM_UNPINNED_MODEL
+    pinned_1_0 = review_sql(
+        "SELECT * FROM AI.PREDICT("
+        "TABLE train_t, TABLE pred_t, label_col => 'y', model => 'TabFM 1.0')"
+    )
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in pinned_1_0.findings)
+
+    # Standalone TimesFM AI.EVALUATE without model => must NOT trigger TABFM_UNPINNED_MODEL
+    timesfm_unpinned_eval = review_sql(
+        "SELECT * FROM AI.EVALUATE("
+        "TABLE hist_t, TABLE act_t, data_col => 'sales', timestamp_col => 'dt', horizon => 30)"
+    )
+    assert timesfm_unpinned_eval.ok is True
+    assert not any(f.rule == "TABFM_UNPINNED_MODEL" for f in timesfm_unpinned_eval.findings)
+
+    # 3. AUTO_CLASS_WEIGHTS_CALIBRATION (INFO): CREATE MODEL with auto_class_weights = TRUE
+    acw_positive_queries = (
+        (
+            "CREATE OR REPLACE MODEL `my_ds.fraud_bst`\n"
+            "OPTIONS(\n"
+            "  model_type = 'BOOSTED_TREE_CLASSIFIER',\n"
+            "  xgboost_version = '2.1',\n"
+            "  auto_class_weights = TRUE\n"
+            ") AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "CREATE MODEL IF NOT EXISTS `my_ds.fraud_lr`\n"
+            "OPTIONS (model_type='LOGISTIC_REG', AUTO_CLASS_WEIGHTS=true)\n"
+            "AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "CREATE TEMP MODEL tmp_clf\n"
+            "OPTIONS(\n"
+            "  model_type = 'LOGISTIC_REG',\n"
+            "  auto_class_weights\n  =\n  TrUe\n"
+            ") AS SELECT * FROM `my_ds.train`"
+        ),
+    )
+    for acw_sql in acw_positive_queries:
+        acw_res = review_sql(acw_sql)
+        assert acw_res.ok is True
+        acw_findings = [f for f in acw_res.findings if f.rule == "AUTO_CLASS_WEIGHTS_CALIBRATION"]
+        assert len(acw_findings) == 1, acw_sql
+        assert acw_findings[0].severity == "INFO"
+        assert "50/50" in acw_findings[0].message
+        assert "Brier" in acw_findings[0].message
+        assert "log_loss" in acw_findings[0].message
+        assert "logit(p_adj)" in acw_findings[0].remediation
+        assert "Platt" in acw_findings[0].remediation
+
+    # Multiple CREATE MODEL statements emit AUTO_CLASS_WEIGHTS_CALIBRATION once
+    multi_acw = review_sql(
+        "CREATE OR REPLACE MODEL m1 OPTIONS(model_type = 'LOGISTIC_REG', "
+        "auto_class_weights = TRUE) AS SELECT * FROM t;\n"
+        "CREATE OR REPLACE MODEL m2 OPTIONS(model_type = 'BOOSTED_TREE_CLASSIFIER', "
+        "xgboost_version = '2.1', auto_class_weights = TRUE) AS SELECT * FROM t;"
+    )
+    assert sum(1 for f in multi_acw.findings if f.rule == "AUTO_CLASS_WEIGHTS_CALIBRATION") == 1
+
+    # Negative / exclusion cases for AUTO_CLASS_WEIGHTS_CALIBRATION
+    acw_negative_queries = (
+        (
+            "CREATE OR REPLACE MODEL `my_ds.fraud_bst`\n"
+            "OPTIONS(\n"
+            "  model_type = 'BOOSTED_TREE_CLASSIFIER',\n"
+            "  xgboost_version = '2.1',\n"
+            "  auto_class_weights = FALSE\n"
+            ") AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "-- auto_class_weights = TRUE\n"
+            "CREATE OR REPLACE MODEL `my_ds.fraud_lr`\n"
+            "OPTIONS(model_type = 'LOGISTIC_REG') AS SELECT * FROM `my_ds.train`"
+        ),
+        (
+            "SELECT 'auto_class_weights = TRUE' AS note "
+            "FROM `my_ds.cfg` WHERE auto_class_weights = TRUE"
+        ),
+    )
+    for clean_acw_sql in acw_negative_queries:
+        clean_acw_res = review_sql(clean_acw_sql)
+        assert not any(
+            f.rule == "AUTO_CLASS_WEIGHTS_CALIBRATION" for f in clean_acw_res.findings
+        ), clean_acw_sql
+
+
+def test_rare_event_fraud_triage_and_walkthrough_aliases(tmp_path: Path) -> None:
+    general_fraud = triage_task("detect rare-event credit card fraud with extreme class imbalance")
+    assert "Rare-Event Fraud" in general_fraud.category
+    assert general_fraud.recommended_skill == "bigquery-data-science"
+    assert set(general_fraud.recommended_skills) >= {
+        "bigquery-data-science",
+        "bigquery-ai",
+        "bigquery-ml",
+        "bigquery-mlops",
+    }
+    general_text = general_fraud.format_text()
+    for expected_token in (
+        "rare_fraud_detection",
+        "anomaly_fraud_detection",
+        "two_stage_fraud_cascade",
+        "AI.PREDICT",
+        "AI.EVALUATE",
+        "BOOSTED_TREE_CLASSIFIER",
+        "ML.METRICS",
+        "logit(p_adj)",
+    ):
+        assert expected_token in general_text
+
+    cascade_triage = triage_task(
+        "two-stage fraud cascade for scoring 10 million rows with grey-zone re-ranking"
+    )
+    assert "Rare-Event Fraud" in cascade_triage.category
+    assert cascade_triage.recommended_skill == "bigquery-data-science"
+    assert set(cascade_triage.recommended_skills) >= {
+        "bigquery-data-science",
+        "bigquery-ml",
+        "bigquery-ai",
+        "bigquery-mlops",
+    }
+    cascade_text = cascade_triage.format_text()
+    assert "two_stage_fraud_cascade" in cascade_text
+    assert "rare_fraud_detection" in cascade_text
+    assert "anomaly_fraud_detection" in cascade_text
+
+    cascade_tabfm_scale = triage_task("two-stage cascade to cut TabFM token cost at scale")
+    assert "Rare-Event Fraud" in cascade_tabfm_scale.category
+    assert cascade_tabfm_scale.recommended_skill == "bigquery-data-science"
+    assert "two_stage_fraud_cascade" in cascade_tabfm_scale.format_text()
+
+    acw_cal_triage = triage_task(
+        "auto_class_weights calibration for imbalanced BOOSTED_TREE_CLASSIFIER"
+    )
+    assert "Rare-Event Fraud" in acw_cal_triage.category
+    assert acw_cal_triage.recommended_skill == "bigquery-ml"
+    assert "auto_class_weights = TRUE" in acw_cal_triage.format_text()
+
+    # Non-fraud two-stage retrieval/reranking must stay in Embeddings, Vector Search
+    retrieval_rerank = triage_task(
+        "two-stage retrieval and reranking with VECTOR_SEARCH and AI.RANK"
+    )
+    assert "Embeddings, Vector Search" in retrieval_rerank.category
+
+    ai_prior_shift = triage_task(
+        "recalibrate AI.PREDICT probabilities under Bayes prior-odds shift for rare fraud"
+    )
+    assert "Rare-Event Fraud" in ai_prior_shift.category
+    assert ai_prior_shift.recommended_skill == "bigquery-ai"
+    assert set(ai_prior_shift.recommended_skills) >= {"bigquery-ai", "bigquery-ml"}
+
+    ml_fraud = triage_task(
+        "compare PCA ML.DETECT_ANOMALIES and BOOSTED_TREE_CLASSIFIER for imbalanced fraud"
+    )
+    assert "Rare-Event Fraud" in ml_fraud.category
+    assert ml_fraud.recommended_skill == "bigquery-ml"
+    assert set(ml_fraud.recommended_skills) >= {"bigquery-ml", "bigquery-ai"}
+
+    head_to_head = triage_task(
+        "compare TabFM AI.PREDICT vs BOOSTED_TREE_CLASSIFIER for rare-event fraud "
+        "with ML.METRICS under concept drift"
+    )
+    assert "Rare-Event Fraud" in head_to_head.category
+    assert head_to_head.recommended_skill == "bigquery-data-science"
+
+    claims_fraud = triage_task("log-odds prior shift recalibration for insurance claims fraud")
+    assert "Rare-Event Fraud" in claims_fraud.category
+    claims_media = triage_task("claims adjustment for auto insurance damage images")
+    assert "Unstructured Media" in claims_media.category
+
+    custom_skills = tmp_path / "skills"
+    ai_narrative_dir = custom_skills / "bigquery-ai" / "narrative"
+    ml_narrative_dir = custom_skills / "bigquery-ml" / "narrative"
+    ai_narrative_dir.mkdir(parents=True)
+    ml_narrative_dir.mkdir(parents=True)
+    (ai_narrative_dir / "rare_fraud_detection.md").write_text(
+        "# Rare-Event Fraud Detection\n\n"
+        "Stratified context with `AI.PREDICT`, `AI.EVALUATE`, and Bayes "
+        "prior-odds recalibration.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "anomaly_fraud_detection.md").write_text(
+        "# Anomaly / Fraud Detection\n\n"
+        "`PCA`, `AUTOENCODER`, `ML.DETECT_ANOMALIES`, and `BOOSTED_TREE_CLASSIFIER` "
+        "with `auto_class_weights = TRUE` calibration.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "two_stage_fraud_cascade.md").write_text(
+        "# Two-Stage Rare-Event Fraud Cascade\n\n"
+        "Stage-1 `BOOSTED_TREE_CLASSIFIER` filter + Stage-2 `AI.PREDICT` "
+        "`TabFM 1.1` grey-zone re-ranker evaluated with `ML.METRICS`.\n",
+        encoding="utf-8",
+    )
+
+    for alias in (
+        "rare_fraud_detection",
+        "rare_fraud",
+        "rare_event_fraud",
+        "prior_shift",
+        "prior_odds",
+        "bayes_recalibration",
+        "class_imbalance",
+    ):
+        walkthrough = get_walkthrough(alias, skills_dir=custom_skills)
+        assert walkthrough["found"] is True, f"Expected alias {alias} to resolve"
+        assert walkthrough["path"] == "bigquery-ai/narrative/rare_fraud_detection.md"
+
+    for ml_alias in ("anomaly_fraud", "auto_class_weights_calibration"):
+        ml_walkthrough = get_walkthrough(ml_alias, skills_dir=custom_skills)
+        assert ml_walkthrough["found"] is True, f"Expected alias {ml_alias} to resolve"
+        assert ml_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    for cascade_alias in (
+        "two_stage_fraud_cascade",
+        "two_stage_cascade",
+        "fraud_cascade",
+        "rare_event_cascade",
+    ):
+        cascade_walkthrough = get_walkthrough(cascade_alias, skills_dir=custom_skills)
+        assert cascade_walkthrough["found"] is True, f"Expected alias {cascade_alias} to resolve"
+        assert cascade_walkthrough["path"] == "bigquery-ml/narrative/two_stage_fraud_cascade.md"
+
+    search_hits = search_catalog(
+        "prior-odds recalibration Bayes AI.PREDICT",
+        skill_filter="bigquery-ai",
+        lens_filter="narrative",
+        limit=5,
+        skills_dir=custom_skills,
+    )
+    assert any(
+        hit.file_path == "bigquery-ai/narrative/rare_fraud_detection.md" for hit in search_hits
+    )
+
+
+def test_live_rare_fraud_detection_walkthrough_and_search() -> None:
+    for topic in ("rare_fraud_detection", "rare_fraud", "prior_shift", "prior_odds"):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ai"
+        assert walkthrough["path"] == "bigquery-ai/narrative/rare_fraud_detection.md"
+        content = str(walkthrough["content"])
+        assert "AI.PREDICT" in content
+        assert "AI.EVALUATE" in content
+
+    ml_walkthrough = get_walkthrough("anomaly_fraud")
+    assert ml_walkthrough["found"] is True
+    assert ml_walkthrough["skill"] == "bigquery-ml"
+    assert ml_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    search_hits = search_catalog(
+        "rare fraud Bayes AI.PREDICT",
+        skill_filter="bigquery-ai",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ai/narrative/rare_fraud_detection.md" for hit in search_hits
+    )
+
+
+def test_live_two_stage_fraud_cascade_walkthrough_and_search() -> None:
+    for topic in (
+        "two_stage_fraud_cascade",
+        "two_stage_cascade",
+        "fraud_cascade",
+        "rare_event_cascade",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/two_stage_fraud_cascade.md"
+        content = str(walkthrough["content"])
+        assert "BOOSTED_TREE_CLASSIFIER" in content
+        assert "AI.PREDICT" in content
+        assert "ML.METRICS" in content
+
+    cal_walkthrough = get_walkthrough("auto_class_weights_calibration")
+    assert cal_walkthrough["found"] is True
+    assert cal_walkthrough["skill"] == "bigquery-ml"
+    assert cal_walkthrough["path"] == "bigquery-ml/narrative/anomaly_fraud_detection.md"
+
+    search_hits = search_catalog(
+        "two-stage fraud cascade BOOSTED_TREE_CLASSIFIER AI.PREDICT",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/two_stage_fraud_cascade.md" for hit in search_hits
+    )
+
+
+def test_wave_b_triage_and_walkthrough_aliases(tmp_path: Path) -> None:
+    # 1. probability_calibration triage routing + regression guards
+    platt_triage = triage_task(
+        "calibrate predicted probabilities with Platt scaling, Brier score, ECE, "
+        "and reliability curve in BigQuery ML"
+    )
+    assert "Probability Calibration" in platt_triage.category
+    assert platt_triage.recommended_skill == "bigquery-ml"
+    assert "bigquery-ml" in platt_triage.recommended_skills
+    platt_text = platt_triage.format_text()
+    for expected_token in (
+        "probability_calibration",
+        "anomaly_fraud_detection",
+        "rare_fraud_detection",
+        "LOGISTIC_REG",
+        "ML.ROC_CURVE",
+        "ML.METRICS",
+        "ECE",
+    ):
+        assert expected_token in platt_text
+
+    threshold_triage = triage_task(
+        "cost-sensitive decision threshold optimization for expected dollar loss and Top-K budget"
+    )
+    assert "Probability Calibration" in threshold_triage.category
+    assert threshold_triage.recommended_skill == "bigquery-ml"
+    assert "probability_calibration" in threshold_triage.format_text()
+
+    generic_cal_triage = triage_task("model calibration for a binary classifier in BigQuery")
+    assert "Probability Calibration" in generic_cal_triage.category
+    assert generic_cal_triage.recommended_skill == "bigquery-ml"
+    assert "probability_calibration" in generic_cal_triage.format_text()
+
+    # Existing rare-event/cascade/tabular triage queries must not regress
+    acw_fraud = triage_task("auto_class_weights calibration for imbalanced BOOSTED_TREE_CLASSIFIER")
+    assert "Rare-Event Fraud" in acw_fraud.category
+    assert acw_fraud.recommended_skill == "bigquery-ml"
+    assert "auto_class_weights = TRUE" in acw_fraud.format_text()
+    assert "probability_calibration" in acw_fraud.format_text()
+
+    cascade_brier = triage_task("two-stage fraud cascade with Brier score on 10M rows")
+    assert "Rare-Event Fraud" in cascade_brier.category
+    assert "two_stage_fraud_cascade" in cascade_brier.format_text()
+
+    # 2. teacher_student_distillation triage routing + regression guards
+    distill_triage = triage_task(
+        "teacher-student distillation from zero-shot AI.CLASSIFY to TF-IDF LOGISTIC_REG "
+        "and embeddinggemma-300m student models"
+    )
+    assert "Distillation" in distill_triage.category
+    assert distill_triage.recommended_skill == "bigquery-ml"
+    assert distill_triage.recommended_skills == ["bigquery-ml", "bigquery-ai"]
+    distill_text = distill_triage.format_text()
+    for expected_token in (
+        "teacher_student_distillation",
+        "AI.CLASSIFY",
+        "LOGISTIC_REG",
+        "ML.TF_IDF",
+        "embeddinggemma-300m",
+        "ML.METRICS",
+    ):
+        assert expected_token in distill_text
+
+    bootstrap_triage = triage_task(
+        "bootstrap training labels with zero-shot pseudo-labeling and audit gen_ai_stats cost"
+    )
+    assert "Distillation" in bootstrap_triage.category
+    assert bootstrap_triage.recommended_skill == "bigquery-ml"
+    assert bootstrap_triage.recommended_skills == ["bigquery-ml", "bigquery-ai"]
+    assert "teacher_student_distillation" in bootstrap_triage.format_text()
+
+    # Regression guards against overly broad distillation keywords
+    student_grades = triage_task("predict student exam scores from tabular features")
+    assert "Tabular Prediction" in student_grades.category
+    plain_classify = triage_task("classify support tickets with AI.CLASSIFY and AI.IF")
+    assert "Generative SQL" in plain_classify.category
+
+    # 3. mlops_monitoring_finops triage routing + regression guards
+    ext_mon_triage = triage_task(
+        "monitor external model inference logs in BigQuery with delayed-label evaluation "
+        "and AI.AGG drift incident triage"
+    )
+    assert "External-Model Monitoring" in ext_mon_triage.category
+    assert ext_mon_triage.recommended_skill == "bigquery-mlops"
+    assert ext_mon_triage.recommended_skills == ["bigquery-mlops", "bigquery-ml", "bigquery-ai"]
+    ext_mon_text = ext_mon_triage.format_text()
+    for expected_token in (
+        "mlops_monitoring_finops",
+        "ML.VALIDATE_DATA_DRIFT",
+        "ML.DESCRIBE_DATA",
+        "ML.BUCKETIZE",
+        "ML.METRICS",
+        "precision, recall, accuracy, and F1 via `ML.METRICS`",
+        "AI.AGG",
+        "gen_ai_stats",
+        "monitoring-drift-and-evaluation.md",
+        "governance-iam-and-finops.md",
+    ):
+        assert expected_token in ext_mon_text
+    assert "PR-AUC" not in ext_mon_text
+    assert "ROC-AUC" not in ext_mon_text
+
+    finops_audit_triage = triage_task(
+        "run a gen_ai_stats FinOps audit for BigQuery AI workflows and external models"
+    )
+    assert "External-Model Monitoring" in finops_audit_triage.category
+    assert finops_audit_triage.recommended_skill == "bigquery-mlops"
+    assert finops_audit_triage.recommended_skills == [
+        "bigquery-mlops",
+        "bigquery-ml",
+        "bigquery-ai",
+    ]
+    assert "mlops_monitoring_finops" in finops_audit_triage.format_text()
+    assert "governance-iam-and-finops.md" in finops_audit_triage.format_text()
+
+    # Governance & MLOps pipeline queries keep their routes and also surface mlops_monitoring_finops
+    gov_triage = triage_task("audit gen_ai_stats thoughts_token_count and daily GenAI token quotas")
+    assert "Enterprise Governance" in gov_triage.category
+    assert gov_triage.recommended_skill == "bigquery-mlops"
+    assert "governance-iam-and-finops.md" in gov_triage.format_text()
+    assert "mlops_monitoring_finops" in gov_triage.format_text()
+
+    drift_pipe_triage = triage_task(
+        "monitor feature drift with ML.VALIDATE_DATA_DRIFT and export ONNX"
+    )
+    assert "MLOps Pipelines" in drift_pipe_triage.category
+    assert drift_pipe_triage.recommended_skill == "bigquery-mlops"
+    assert "mlops_monitoring_finops" in drift_pipe_triage.format_text()
+
+    # Log triage stays in Generative SQL (no collision with drift/incident triage)
+    log_triage = triage_task("log triage for server error logs with AI.AGG")
+    assert "Generative SQL" in log_triage.category
+
+    # 4. Isolated walkthrough aliases and narrative search across all 3 Wave B workflows
+    custom_skills = tmp_path / "skills"
+    ml_narrative_dir = custom_skills / "bigquery-ml" / "narrative"
+    ml_narrative_dir.mkdir(parents=True)
+    (ml_narrative_dir / "probability_calibration.md").write_text(
+        "# Probability Calibration, Platt Scaling & Cost-Sensitive Thresholding\n\n"
+        "Strict 3-way split with `BOOSTED_TREE_CLASSIFIER`, `LOGISTIC_REG` Platt scaling, "
+        "`ML.ROC_CURVE`, Brier score, ECE, and reliability curves.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "teacher_student_distillation.md").write_text(
+        "# Zero-Shot Teacher to Trained Student Distillation\n\n"
+        "Bootstrap labels with `AI.CLASSIFY`, train `LOGISTIC_REG` over `ML.TF_IDF` "
+        "and `AI.EMBED` (`embeddinggemma-300m`), and audit gold parity with `ML.METRICS`.\n",
+        encoding="utf-8",
+    )
+    (ml_narrative_dir / "mlops_monitoring_finops.md").write_text(
+        "# External-Model Monitoring, Delayed Labels & GenAI FinOps Audit\n\n"
+        "Model-free `ML.VALIDATE_DATA_DRIFT`, `ML.DESCRIBE_DATA`, delayed-label "
+        "`ML.METRICS`, typed `AI.AGG` incident triage, and `gen_ai_stats` audit.\n",
+        encoding="utf-8",
+    )
+
+    for cal_alias in (
+        "probability_calibration",
+        "platt_scaling",
+        "platt-scaling",
+        "calibration",
+        "brier_score",
+        "ece",
+        "threshold_optimization",
+        "cost_sensitive",
+        "cost-sensitive",
+        "reliability_curve",
+    ):
+        wt = get_walkthrough(cal_alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {cal_alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/probability_calibration.md"
+
+    for distill_alias in (
+        "teacher_student_distillation",
+        "distillation",
+        "teacher_student",
+        "teacher-student",
+        "pseudo_labeling",
+        "bootstrap_labels",
+        "zero_shot_distillation",
+    ):
+        wt = get_walkthrough(distill_alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {distill_alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/teacher_student_distillation.md"
+
+    for mlops_alias in (
+        "mlops_monitoring_finops",
+        "external_model_monitoring",
+        "finops_audit",
+        "gen_ai_stats_audit",
+        "gen-ai-stats-audit",
+        "drift_triage",
+    ):
+        wt = get_walkthrough(mlops_alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {mlops_alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/mlops_monitoring_finops.md"
+
+    for query_text, expected_path in (
+        (
+            "Platt scaling Brier ECE reliability LOGISTIC_REG",
+            "bigquery-ml/narrative/probability_calibration.md",
+        ),
+        (
+            "teacher student distillation AI.CLASSIFY ML.TF_IDF AI.EMBED",
+            "bigquery-ml/narrative/teacher_student_distillation.md",
+        ),
+        (
+            "ML.VALIDATE_DATA_DRIFT delayed ML.METRICS AI.AGG gen_ai_stats",
+            "bigquery-ml/narrative/mlops_monitoring_finops.md",
+        ),
+    ):
+        hits = search_catalog(
+            query_text,
+            skill_filter="bigquery-ml",
+            lens_filter="narrative",
+            limit=5,
+            skills_dir=custom_skills,
+        )
+        assert any(hit.file_path == expected_path for hit in hits), (
+            f"Expected {expected_path} in search hits for {query_text!r}"
+        )
+
+
+def test_live_probability_calibration_walkthrough_and_search() -> None:
+    for topic in (
+        "probability_calibration",
+        "platt_scaling",
+        "calibration",
+        "brier_score",
+        "ece",
+        "threshold_optimization",
+        "cost_sensitive",
+        "reliability_curve",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/probability_calibration.md"
+        content = str(walkthrough["content"])
+        assert "BOOSTED_TREE_CLASSIFIER" in content
+        assert "LOGISTIC_REG" in content
+        assert "ML.PREDICT" in content
+
+    search_hits = search_catalog(
+        "probability calibration Platt scaling LOGISTIC_REG Brier",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/probability_calibration.md" for hit in search_hits
+    )
+
+
+def test_live_teacher_student_distillation_walkthrough_and_search() -> None:
+    for topic in (
+        "teacher_student_distillation",
+        "distillation",
+        "teacher_student",
+        "pseudo_labeling",
+        "bootstrap_labels",
+        "zero_shot_distillation",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/teacher_student_distillation.md"
+        content = str(walkthrough["content"])
+        assert "AI.CLASSIFY" in content
+        assert "LOGISTIC_REG" in content
+        assert "ML.TF_IDF" in content
+        assert "AI.EMBED" in content
+        assert "ML.METRICS" in content
+
+    search_hits = search_catalog(
+        "teacher student distillation AI.CLASSIFY ML.TF_IDF AI.EMBED",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/teacher_student_distillation.md"
+        for hit in search_hits
+    )
+
+
+def test_live_mlops_monitoring_finops_walkthrough_and_search() -> None:
+    for topic in (
+        "mlops_monitoring_finops",
+        "external_model_monitoring",
+        "finops_audit",
+        "gen_ai_stats_audit",
+        "drift_triage",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/mlops_monitoring_finops.md"
+        content = str(walkthrough["content"])
+        assert "ML.VALIDATE_DATA_DRIFT" in content
+        assert "ML.DESCRIBE_DATA" in content
+        assert "ML.METRICS" in content
+        assert "AI.AGG" in content
+        assert "gen_ai_stats" in content
+
+    search_hits = search_catalog(
+        "ML.VALIDATE_DATA_DRIFT ML.METRICS AI.AGG gen_ai_stats",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/mlops_monitoring_finops.md" for hit in search_hits
+    )
+
+
+def test_wave_c_unstructured_feature_store_triage_and_walkthrough_aliases(
+    tmp_path: Path,
+) -> None:
+    ufs_queries = (
+        "build an unstructured feature store combining AI.EMBED support notes and "
+        "ML.ENTITY_FEATURES_AT_TIME",
+        "why does ignore_feature_nulls wipe ARRAY<FLOAT64> embeddings to an empty array "
+        "in ML.ENTITY_FEATURES_AT_TIME",
+        "prevent temporal leakage when joining support tickets with ML.ENTITY_FEATURES_AT_TIME "
+        "for churn modeling",
+        "point-in-time embeddings with embeddinggemma-300m and ML.FEATURES_AT_TIME",
+    )
+    for query_text in ufs_queries:
+        triage_res = triage_task(query_text)
+        assert "Unstructured Point-in-Time Feature Store" in triage_res.category, query_text
+        assert triage_res.recommended_skill == "bigquery-mlops", query_text
+        assert triage_res.recommended_skills == [
+            "bigquery-mlops",
+            "bigquery-ai",
+            "bigquery-ml",
+        ], query_text
+        rendered = triage_res.format_text()
+        for expected_token in (
+            "unstructured_feature_store",
+            "AI.EMBED",
+            "embeddinggemma-300m",
+            "ML.ENTITY_FEATURES_AT_TIME",
+            "ML.FEATURES_AT_TIME",
+            "ignore_feature_nulls",
+            "ARRAY<FLOAT64>",
+            "LEFT JOIN",
+            "BOOSTED_TREE_CLASSIFIER",
+            "feature-store-and-temporal-joins.md",
+        ):
+            assert expected_token in rendered, f"{expected_token!r} missing for {query_text!r}"
+
+    # Regression guards: non-unstructured feature-store, ticket-generation, and vector search routes
+    plain_pit = triage_task("prevent point in time feature store label leakage")
+    assert "Feature Retrieval" in plain_pit.category
+    assert "unstructured_feature_store" in plain_pit.format_text()
+
+    plain_tickets = triage_task("summarize support tickets with AI.GENERATE and gemini")
+    assert "Generative SQL" in plain_tickets.category
+
+    classify_tickets = triage_task("classify support tickets with AI.CLASSIFY and AI.IF")
+    assert "Generative SQL" in classify_tickets.category
+
+    plain_vec = triage_task("hybrid vector and keyword search over SKU catalog")
+    assert "Embeddings, Vector Search" in plain_vec.category
+
+    # Isolated walkthrough aliases and narrative search
+    custom_skills = tmp_path / "skills"
+    ml_narrative_dir = custom_skills / "bigquery-ml" / "narrative"
+    ml_narrative_dir.mkdir(parents=True)
+    (ml_narrative_dir / "unstructured_feature_store.md").write_text(
+        "# Unstructured Feature Store & Point-in-Time Embeddings\n\n"
+        "Combine `AI.EMBED` (`embeddinggemma-300m`) and `AI.GENERATE` with two-table "
+        "`ML.ENTITY_FEATURES_AT_TIME(..., ignore_feature_nulls => TRUE)` to avoid the "
+        "`ARRAY<FLOAT64>` empty-array wipe, then train `BOOSTED_TREE_CLASSIFIER` and "
+        "serve via `ML.FEATURES_AT_TIME`.\n",
+        encoding="utf-8",
+    )
+
+    for alias in (
+        "unstructured_feature_store",
+        "unstructured-feature-store",
+        "unstructured_features",
+        "point_in_time_embeddings",
+        "point-in-time-embeddings",
+        "pit_embeddings",
+        "temporal_embeddings",
+        "embedding_feature_store",
+        "empty_array_wipe",
+        "empty-array-wipe",
+        "array_ignore_feature_nulls",
+    ):
+        wt = get_walkthrough(alias, skills_dir=custom_skills)
+        assert wt["found"] is True, f"Expected alias {alias} to resolve"
+        assert wt["path"] == "bigquery-ml/narrative/unstructured_feature_store.md"
+
+    hits = search_catalog(
+        "ARRAY<FLOAT64> ignore_feature_nulls AI.EMBED ML.ENTITY_FEATURES_AT_TIME",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+        skills_dir=custom_skills,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/unstructured_feature_store.md" for hit in hits
+    )
+
+
+def test_live_unstructured_feature_store_walkthrough_and_search() -> None:
+    for topic in (
+        "unstructured_feature_store",
+        "point_in_time_embeddings",
+        "pit_embeddings",
+        "empty_array_wipe",
+        "array_ignore_feature_nulls",
+    ):
+        walkthrough = get_walkthrough(topic)
+        assert walkthrough["found"] is True, f"Expected live walkthrough for {topic}"
+        assert walkthrough["skill"] == "bigquery-ml"
+        assert walkthrough["path"] == "bigquery-ml/narrative/unstructured_feature_store.md"
+        content = str(walkthrough["content"])
+        assert "ML.ENTITY_FEATURES_AT_TIME" in content
+        assert "ML.FEATURES_AT_TIME" in content
+        assert "AI.EMBED" in content
+        assert "BOOSTED_TREE_CLASSIFIER" in content
+        assert "ignore_feature_nulls" in content
+
+    search_hits = search_catalog(
+        "unstructured feature store AI.EMBED ML.ENTITY_FEATURES_AT_TIME ignore_feature_nulls",
+        skill_filter="bigquery-ml",
+        lens_filter="narrative",
+        limit=5,
+    )
+    assert any(
+        hit.file_path == "bigquery-ml/narrative/unstructured_feature_store.md"
+        for hit in search_hits
+    )

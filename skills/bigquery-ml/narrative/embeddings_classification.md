@@ -15,6 +15,8 @@ Modernizes `Applied GenAI/Embeddings/Vertex AI GenAI Embeddings - As Features Fo
 
 **GOTCHA (verified) driving the scope here:** even after cutting to 3 approaches at 768-dim embeddings and training natively via SQL (rather than BigFrames) on a 1/3 product sample (~332K product × node pairs, keeping the 2,304-feature `conadiff` matrix within BigQuery ML's single-worker `ARRAY<FLOAT64>` memory limit), each pairwise `BOOSTED_TREE_CLASSIFIER` took **17–34 minutes** — a real, substantial cost, though more than 16x faster than the original's worst case. All 3 are submitted **concurrently** (verified live: BigQuery trains distinctly-named models in true parallel), so the whole notebook's pairwise-training step takes as long as its single slowest model (~35 minutes), not the sum of all three (~85 minutes serial). **Expect Step 3 below to run for up to ~35 minutes** — the multiclass baseline afterward trains on ~26K rows and takes ~10 minutes; the vector search baseline needs no training at all.
 
+**Related workflow:** `workflows/unstructured_feature_store` (Unstructured Feature Store & Point-in-Time Embeddings) — extends `AI.EMBED` + `BOOSTED_TREE_CLASSIFIER` to timestamped support notes using two-table `ML.ENTITY_FEATURES_AT_TIME` + `LEFT JOIN` to avoid post-cutoff text leakage and the `ARRAY<FLOAT64>` + `ignore_feature_nulls => TRUE` silent empty-array wipe.
+
 ---
 ## Setup
 
