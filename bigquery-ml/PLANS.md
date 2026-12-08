@@ -242,7 +242,7 @@ field, or without a `narrative/`, is skipped.
 | random_forest_classifier | model | — |
 | random_forest_regressor | model | — |
 | arima_plus | model | `workflows/hierarchical_forecasting/` (top-down comparison; the bottom-up option itself is covered in `arima_plus` Step 10) |
-| boosted_tree_classifier | model | `workflows/embeddings_classification/`, `workflows/churn_retention/`, `workflows/ga4_churn_prediction/`, `workflows/two_stage_fraud_cascade/`, `workflows/probability_calibration/` |
+| boosted_tree_classifier | model | `workflows/embeddings_classification/`, `workflows/churn_retention/`, `workflows/ga4_churn_prediction/`, `workflows/two_stage_fraud_cascade/`, `workflows/probability_calibration/`, `workflows/unstructured_feature_store/` |
 | regression_based_forecasting | workflow | — (uses `linear_regression`, `boosted_tree_regressor`; compares against `arima_plus`) |
 | hierarchical_forecasting | workflow | — (uses `arima_plus`; compares built-in bottom-up vs. custom top-down) |
 | embeddings_classification | workflow | — (uses `boosted_tree_classifier`) |
@@ -271,6 +271,7 @@ field, or without a `narrative/`, is skipped.
 | probability_calibration | workflow | — (3-way chronological `Train`/`Cal`/`Test` calibration workflow on `ulb_fraud_detection`: compares raw `BOOSTED_TREE_CLASSIFIER`, inline SQL Bayes prior-odds inversion, and held-out `LOGISTIC_REG` Platt scaling via SQL reliability/ECE and expected-dollar-loss thresholds) |
 | teacher_student_distillation | workflow | — (distills zero-shot `AI.CLASSIFY` `gemini-3.8-flash` labels on `bbc_news.fulltext` into zero-token `ML.TF_IDF` + `LOGISTIC_REG` and built-in `embeddinggemma-300m` + `LOGISTIC_REG` students audited via `ML.METRICS` and `gen_ai_stats`) |
 | mlops_monitoring_finops | workflow | — (model-free production monitoring on `census_adult_income` logs with `0` `MODEL` objects: pairs 3-arg `ML.VALIDATE_DATA_DRIFT`, `ML.DESCRIBE_DATA`, and fixed-bin `ML.BUCKETIZE` with delayed-label `ML.METRICS`, typed `AI.AGG` triage, and `gen_ai_stats` FinOps telemetry) |
+| unstructured_feature_store | workflow | — (unstructured point-in-time feature store combining `AI.EMBED` `embeddinggemma-300m` vectors and `AI.GENERATE` `gemini-3.8-flash` signals with sparse tabular telemetry via two-table `ML.ENTITY_FEATURES_AT_TIME` + `LEFT JOIN` and `BOOSTED_TREE_CLASSIFIER`) |
 
 (Update this table on every add. Note: this table predates several phases and is not exhaustive for every workflow/function — e.g. `customer_segmentation`, `recommendation`, `anomaly_fraud_detection`, `cross_validation`, `ensembling`, and the `functions/` entries aren't listed. Phase 8's pipeline rows above are complete as of Phase 8's close; a full backfill of the rest is a separate, not-yet-scheduled cleanup.)
 
@@ -519,6 +520,8 @@ Keep our content in sync with the official BigQuery ML documentation. Mirrors th
 
 ### Change types and checklists
 
+All new and updated README rows, skill guides, and notebook markdown cells follow the repository-wide [Writing Style & Plain-English Guide](../CONTRIBUTING.md#writing-style--plain-english-guide) (plain-English openings, per-layer density budgets, spelled-out acronyms, and zero exclamation marks in prose).
+
 #### New model type
 - [ ] `reference/create-model-model-types.md`: Add a full entry; add the lifecycle functions it uses to `reference/model-lifecycle-functions.md`; update `reference/comparison-tables.md`
 - [ ] `README.md`: Add a row to the Models table; update the diagram if needed
@@ -563,9 +566,10 @@ Keep our content in sync with the official BigQuery ML documentation. Mirrors th
 - [ ] Run `uv run bigquery-data-science check-pinned-models bigquery-ml` and `uv run bigquery-data-science check-pinned-models bigquery-ai` (or `uv run bigquery-data-science sweep`) to enforce zero legacy-model drift outside explicit contrast contexts.
 
 #### Every change, before commit
+- [ ] Verify all prose follows the [Writing Style & Plain-English Guide](../CONTRIBUTING.md#writing-style--plain-english-guide) (`workflows/README.md` rows `<= 85` words, plain English, zero prose exclamation marks)
 - [ ] Run the checks in *Link policy* above — `check-links`, `check-reference`,
-      `check-narratives`, `check-pinned-models` — each must report zero errors;
-      `bigquery-data-science sweep skills --repo-root ../..` runs them all at once
+      `check-narratives`, `check-pinned-models`, `check-counts` — each must report zero errors;
+      `bigquery-data-science sweep` runs them all at once
 - [ ] Regenerate any affected `skills/` narrative in the same commit
       (`check-narratives` is what catches it when this is forgotten)
 - [ ] Any new or revised notebook: full `nbclient` pre-execution with `allow_errors=False`,

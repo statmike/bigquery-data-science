@@ -145,7 +145,7 @@ default = true
 # --- Packaging (Wheel & Sdist Scoping) ----------------------------------------
 # Ship ONLY src/bigquery_data_science and force-include skills/ into the wheel.
 # Excludes the 24 MB bigquery-ml/ and bigquery-ai/ notebook folders so the wheel
-# stays < 1.5 MB and contains zero .ipynb files.
+# stays < 2.0 MB and contains zero .ipynb files.
 [tool.hatch.build.targets.wheel]
 packages = ["src/bigquery_data_science"]
 

@@ -21,6 +21,8 @@ EXCLUDE = [
     'LICENSE',
     'LICENSE.md',
     'CONTRIBUTING.md',
+    'AGENTS.md',
+    'CLAUDE.md',
     'CODE_OF_CONDUCT.md',
     'SECURITY.md',
     'CHANGELOG.md',

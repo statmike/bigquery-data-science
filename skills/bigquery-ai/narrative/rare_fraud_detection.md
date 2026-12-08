@@ -2,22 +2,22 @@
 
 # Rare-Event Fraud Detection with TabFM — BigQuery AI Functions
 
-Ultra-rare positive events break standard tabular workflows. Whether detecting **banking account takeover (ATO)**, **credit and debit card fraud**, **wire and payment abuse**, **insurance claims fraud**, or **marketplace abuse**, confirmed positives often represent `1 in 4,000` to `1 in 100,000` transactions (`0.025%` to `0.001%`). At those base rates, drawing a uniform sample for an in-context foundation model yields almost no fraud examples, standard accuracy sits near `99.9%` for a model that predicts zero fraud, and stratified sampling inflates raw predicted probabilities by orders of magnitude unless you recalibrate them back to the live population prior.
+Ultra-rare positive events break standard tabular workflows. In **banking account takeover (ATO)**, **credit and debit card fraud**, **wire and payment abuse**, **insurance claims fraud**, or **marketplace abuse**, confirmed positives often make up only `1 in 4,000` to `1 in 100,000` transactions (`0.025%` to `0.001%`). At those base rates, a uniform sample gives an in-context model almost no fraud examples, and plain accuracy sits near `99.9%` even for a model that predicts zero fraud. Stratified sampling restores the training signal, but it inflates raw predicted probabilities by orders of magnitude unless you recalibrate them back to the live population rate.
 
 This workflow builds an end-to-end, zero-training rare-event fraud detection pipeline inside BigQuery SQL with **TabFM 1.1** (`AI.PREDICT`, `AI.EVALUATE`, and `AI.KEY_DRIVERS`), measuring every effect live on synthetic banking and card transaction tables:
 
-1. **Generate and profile** three deterministic splits — a `10%` development pool (`24,000` rows), a `0.01%` raw transaction stream (`100,000` rows, `10` frauds), and a `0.025%` out-of-time (OOT) holdout (`100,000` rows, `25` frauds) with concept drift and hard negatives — using `ML.DESCRIBE_DATA`
-2. **Demonstrate naive sampling collapse and the `AI.EVALUATE` guardrail** — why a uniform `10,000`-row context collapses `AI.PREDICT`, how `TabFM 1.1` compares to `TabFM 1.0`, and why `AI.EVALUATE`'s fixed `0.50` threshold misleads on ultra-rare OOT traffic
-3. **Score with a stratified `50/50` context and inline SQL Bayes recalibration** — materialize `AI.PREDICT` outputs once, map raw probabilities back to the live base rate via `logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`, and evaluate with `ML.METRICS` plus rank metrics
-4. **Prove why prior-odds adjustment is mandatory** — sweep context fraud ratios (`1%`, `5%`, `10%`, `25%`, `50%`) on identical validation rows, visualize raw vs. Bayes-adjusted probability drift and Brier error, and establish a crisp two-rule operational guide
-5. **Optimize `TabFM 1.1` in BigQuery** — replace `50/50` downsampling with "keep all historical frauds and fill remaining slots with normals" (same SQL template scaling to `80,000` rows), apply heavy-tail `LOG1P` SQL pre-conditioning, audit real billed tokens across `n_ensembles` (`1, 2, 4, 8`) in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`, and add SQL counterfactual reason codes plus `1:1` balanced `AI.KEY_DRIVERS` segment attribution
-6. **Compare all measured configurations and bridge to production** — summarize every live run in a closing decision table and show when to pair `TabFM 1.1` with trained BigQuery ML models in a two-stage cascade
+1. **Generate and profile the splits** — build a `10%` development pool (`24,000` rows), a `0.01%` raw transaction stream (`100,000` rows, `10` frauds), and a `0.025%` out-of-time (OOT) holdout (`100,000` rows, `25` frauds) with concept drift and hard negatives, then profile feature skew with `ML.DESCRIBE_DATA`
+2. **Show naive sampling collapse and the `AI.EVALUATE` guardrail** — see why a uniform `10,000`-row context collapses `AI.PREDICT`, compare `TabFM 1.1` against `TabFM 1.0`, and see why `AI.EVALUATE`'s fixed `0.50` cutoff misleads on ultra-rare traffic
+3. **Score with a `50/50` context and inline SQL Bayes recalibration** — materialize `AI.PREDICT` outputs once, map raw probabilities back to the live base rate via `logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`, and evaluate with `ML.METRICS` plus ranking metrics
+4. **Prove why prior-odds adjustment is mandatory** — sweep context fraud ratios (`1%`, `5%`, `10%`, `25%`, `50%`) on identical validation rows, chart raw vs. recalibrated probability drift and Brier score (mean squared probability error), and establish a two-rule operational guide
+5. **Optimize `TabFM 1.1` in BigQuery** — keep all historical frauds and fill remaining context slots with normal rows (a SQL pattern scaling to `80,000` rows), apply heavy-tail `LOG1P` compression, audit billed tokens across `n_ensembles` (`1, 2, 4, 8`) in `INFORMATION_SCHEMA.JOBS.gen_ai_stats`, and add SQL counterfactual reason codes plus `1:1` balanced `AI.KEY_DRIVERS` segment attribution
+6. **Compare configurations and bridge to production** — summarize every live run in a closing decision table and show when to pair `TabFM 1.1` with trained BigQuery ML models in a two-stage cascade
 
 **What this demonstrates:**
 - Zero-training rare-event classification in SQL: no `CREATE MODEL`, no BigQuery connection, and no external serving endpoint
-- Why uniform sampling starves in-context learners at `0.01%` prevalence, and why `BOOL` vs. `STRING` label types govern binary vs. macro-averaged metrics in `AI.EVALUATE` and `ML.METRICS`
-- Exact inline GoogleSQL Bayes prior-odds recalibration (`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`): invariant for top-K queue ranking, mandatory for thresholds, expected-dollar-loss rules, Brier monitoring, and model blending
-- TabFM 1.1 optimization levers: all-frauds context construction (scaling cleanly up to `80,000` rows), `LOG1P` heavy-tail compression, real `gen_ai_stats` token-cost profiling across `n_ensembles`, and SQL post-process explainability (`AI.PREDICT` counterfactuals + `AI.KEY_DRIVERS`)
+- Why uniform sampling starves in-context learners at `0.01%` prevalence, and how `BOOL` vs. `STRING` labels switch `AI.EVALUATE` and `ML.METRICS` between binary positive-class and macro-averaged metrics
+- Exact inline GoogleSQL Bayes prior-odds recalibration (`logit(p_adj) = logit(p_raw) - logit(pi_ctx) + logit(pi_pop)`): invariant for top-K queue ranking, mandatory for probability thresholds, expected-dollar-loss rules, calibration monitoring, and model blending
+- Practical `TabFM 1.1` levers: all-frauds context construction (scaling to `80,000` rows), `LOG1P` heavy-tail compression, live `gen_ai_stats` token-cost profiling across `n_ensembles`, and pure-SQL explainability (`AI.PREDICT` counterfactuals + `AI.KEY_DRIVERS`)
 
 **Functions used:** `functions/ai_predict` (`AI.PREDICT`) | `functions/ai_evaluate` (`AI.EVALUATE`) | `functions/ai_key_drivers` (`AI.KEY_DRIVERS`)
 
@@ -226,7 +226,7 @@ To make every number in this notebook self-contained and reproducible, we genera
 | `workflow_rare_fraud_raw_stream` | `100,000` | `0.01%` | `10` | Simulates an unstratified `1 in 10,000` live stream to test naive uniform context sampling |
 | `workflow_rare_fraud_oot` | `100,000` | `0.025%` | `25` | Out-of-time holdout (`1 in 4,000`) with shifted attack mix (more rapid travel/token attacks) plus legitimate traveler, mover, and e-commerce hard negatives |
 
-The `0.025%` OOT split is rare enough that raw `0.50` thresholds explode with false alarms and Bayes recalibration cuts Brier error by orders of magnitude, while retaining `25` true positives so `PR-AUC`, `KS`, and `Recall @ Top 1% / 0.1%` stay statistically meaningful and fast to score. For a `0.001%` (`1 in 100,000`) live payment stream, substitute `0.00001` into the identical Bayes formula.
+The `0.025%` OOT split is rare enough that raw `0.50` thresholds explode with false alarms and Bayes recalibration cuts Brier score by orders of magnitude. At the same time, retaining `25` true positives keeps Precision-Recall AUC (`PR-AUC`), the Kolmogorov-Smirnov (`KS`) statistic, and `Recall @ Top 1% / 0.1%` statistically meaningful and fast to score. For a `0.001%` (`1 in 100,000`) live payment stream, substitute `0.00001` into the identical Bayes formula.
 
 ```python
 def generate_fraud_split(
@@ -442,8 +442,8 @@ display(split_summary)
 Before passing features to `AI.PREDICT`, profile the training pool with model-free `bigquery-ml/functions/exploration` (`ML.DESCRIBE_DATA`) to inspect heavy right tails, zero inflation, and sentinel encodings (such as `999` for "no recent alert").
 
 **Why standard accuracy hides real performance gaps in fraud detection:**
-- On the `10%` `dev_val` split, flagging the top `10%` of scores gives roughly `90%` overall `Accuracy` even for weak models, and on the `0.025%` OOT split, predicting `FALSE` for every row achieves `99.975%` `Accuracy` while catching zero fraud.
-- Instead, track **ranking metrics** that match investigator queue budgets — **`PR-AUC`** (precision-recall area), **`KS`** (maximum CDF separation between frauds and normals), and **`Recall @ Top 1%` / `Top 0.1%`** — alongside **`Brier` score** and **expected fraud count** (`SUM(prob)`) to verify probability calibration.
+- On the `10%` `dev_val` split, flagging the top `10%` of scores gives roughly `90%` overall `Accuracy` even for weak models. On the `0.025%` OOT split, predicting `FALSE` for every row reaches `99.975%` `Accuracy` while catching zero fraud.
+- Instead, track **ranking metrics** that match investigator queue budgets — **`PR-AUC`** (area under the precision-recall curve), **`KS`** (maximum cumulative distribution separation between frauds and normals), and **`Recall @ Top 1%` / `Top 0.1%`** — alongside **`Brier` score** (mean squared error between predicted probabilities and true `0/1` outcomes) and **expected fraud count** (`SUM(prob)`) to verify probability calibration.
 
 ```python
 profile_df = client.query(f'''
@@ -475,8 +475,8 @@ display(profile_df)
 
 Two subtle failure modes catch teams trying TabFM on rare-event fraud for the first time:
 
-1. **Naive uniform context sampling collapses:** TabFM learns in context from the training table you pass at query time (up to `80,000` rows on `TabFM 1.1`). If you draw a uniform `10,000`-row sample from a `0.01%` (`1 in 10,000`) production stream (`workflow_rare_fraud_raw_stream`), the expected fraud count is `1.0` — a `36.8%` chance of zero frauds (single-class training collapse) and a `73.6%` chance of `<= 1` fraud. With almost no positive examples in context, `AI.PREDICT` cannot learn the fraud manifold.
-2. **`AI.EVALUATE` scores at the raw `0.50` threshold:** `functions/ai_evaluate` (`AI.EVALUATE`) is fast and convenient for comparing `model => 'TabFM 1.1'` against `'TabFM 1.0'` on balanced validation slices (`dev_val`), and because `is_fraud` is typed `BOOL`, BigQuery reports binary positive-class (`TRUE`) `precision`, `recall`, and `f1_score` rather than two-class macro averages. On ultra-rare `oot` traffic (`0.025%` fraud), however, a model conditioned on a `50/50` context flags thousands of rows above raw `p >= 0.50`, collapsing `AI.EVALUATE` precision while still reporting high `accuracy` — and `AI.EVALUATE` returns no `PR-AUC`, `ROC-AUC`, `KS`, or `Brier` score.
+1. **Naive uniform context sampling collapses:** TabFM learns in context from the training table you pass at query time (up to `80,000` rows on `TabFM 1.1`). Drawing a uniform `10,000`-row sample from a `0.01%` (`1 in 10,000`) production stream (`workflow_rare_fraud_raw_stream`) yields an expected fraud count of just `1.0` — a `36.8%` chance of zero frauds (single-class training collapse) and a `73.6%` chance of `<= 1` fraud. With almost no positive examples in context, `AI.PREDICT` cannot learn the fraud pattern.
+2. **`AI.EVALUATE` scores only at the raw `0.50` threshold:** `functions/ai_evaluate` (`AI.EVALUATE`) is convenient for comparing `model => 'TabFM 1.1'` against `'TabFM 1.0'` on balanced validation slices (`dev_val`), and typing `is_fraud` as `BOOL` ensures BigQuery reports binary positive-class (`TRUE`) `precision`, `recall`, and `f1_score` rather than two-class macro averages. On ultra-rare `oot` traffic (`0.025%` fraud), however, a model conditioned on a `50/50` context flags thousands of rows above raw `p >= 0.50`, collapsing `AI.EVALUATE` precision while still reporting high `accuracy`. `AI.EVALUATE` also omits `PR-AUC`, Receiver Operating Characteristic AUC (`ROC-AUC`), `KS`, and `Brier` score.
 
 ```python
 # 2a. Naive uniform 10,000-row sample from raw_stream (0.01% fraud)
@@ -599,7 +599,7 @@ Under class-prior shift (keeping class-conditional feature distributions $P(x \m
 
 $$\operatorname{logit}(p_{\text{adj}}) = \operatorname{logit}(p_{\text{raw}}) - \operatorname{logit}(\pi_{\text{ctx}}) + \operatorname{logit}(\pi_{\text{pop}})$$
 
-Because this formula runs inline inside the same `AI.PREDICT` SQL statement, we materialize each prediction table **once** (saving both `raw_prob` and `adjusted_prob`), avoiding TabFM's minor run-to-run ensemble jitter and avoiding paying TabFM token billing twice when we re-slice or score with `bigquery-ml/functions/evaluation` (`ML.METRICS`).
+Because this formula runs inline inside the same `AI.PREDICT` query, we materialize each prediction table **once** with both `raw_prob` and `adjusted_prob`. That avoids TabFM's minor run-to-run ensemble jitter and prevents paying TabFM token billing twice when slicing or scoring with `bigquery-ml/functions/evaluation` (`ML.METRICS`).
 
 ```python
 # 1. Materialize TabFM 1.1 predictions on dev_val (pi_pop = 0.10) and OOT (pi_pop = 0.00025)
@@ -859,10 +859,10 @@ plt.show()
 
 ### Two-rule operational guide for prior-odds adjustment
 
-Chart 1 confirms the separation between ranking and calibration on `dev_val`: raw `AI.PREDICT` mean probability climbs from `0.057301` (`1%` context) to `0.202082` (`50%` context) and raw Brier rises to `0.043258`, while Bayes-adjusted mean probability stays pinned near the true `0.10` base rate (`0.097302` to `0.108822`) and Brier drops monotonically down to `0.019025` as `PR-AUC` climbs from `0.8853` to `0.9126`. On the `0.025%` OOT stream, Bayes adjustment cuts Brier error `196x` (`0.037157` down to `0.000190`) and lowers `p >= 0.05` alerts from `67,322` (`67,297` false positives) to `48` (`13` true positives, `35` false positives).
+Chart 1 confirms the separation between ranking and calibration on `dev_val`. As the context fraud ratio climbs from `1%` to `50%`, raw `AI.PREDICT` mean probability drifts from `0.057301` to `0.202082` and raw Brier rises to `0.043258`. Meanwhile, Bayes-adjusted mean probability stays pinned near the true `0.10` base rate (`0.097302` to `0.108822`), and Brier drops monotonically down to `0.019025` as `PR-AUC` rises from `0.8853` to `0.9126`. On the `0.025%` OOT stream, Bayes adjustment cuts Brier error **`196x`** (`0.037157` down to `0.000190`) and lowers `p >= 0.05` alerts from `67,322` (`67,297` false positives) to `48` (`13` true positives, `35` false positives).
 
 1. **Rule 1 — Rank-only queue slicing (adjustment optional, ranking invariant):** Because adding a constant log-odds shift is strictly monotonic, `ROC-AUC`, `PR-AUC`, `KS`, and `Top-K%` review queues are identical before and after Bayes recalibration. If a downstream workflow only sorts transactions and routes the top `K` alerts to analysts, raw scores and adjusted scores select the exact same rows.
-2. **Rule 2 — Thresholds, expected-dollar-loss rules, Brier monitoring, and model blending (adjustment mandatory):** Whenever a score is compared to a probability threshold (`p >= 0.50` or `p >= 0.05`), multiplied by transaction dollar exposure (`p * amount > review_cost`), tracked via Brier/ECE calibration monitors, or blended with another classifier trained at a different class balance, inline Bayes log-odds adjustment is mandatory.
+2. **Rule 2 — Thresholds, expected-dollar-loss rules, calibration monitoring, and model blending (adjustment mandatory):** Whenever a score is compared to a probability threshold (`p >= 0.50` or `p >= 0.05`), multiplied by transaction dollar exposure (`p * amount > review_cost`), tracked via Brier or Expected Calibration Error (ECE) monitors, or blended with another classifier trained at a different class balance, inline Bayes log-odds adjustment is mandatory.
 
 ---
 ## Step 5 — Optimizing `TabFM 1.1` in BigQuery
@@ -870,7 +870,7 @@ Chart 1 confirms the separation between ranking and calibration on `dev_val`: ra
 Once the context is stratified and probabilities are recalibrated, four practical levers improve `TabFM 1.1` quality, cost efficiency, and explainability inside pure SQL:
 
 ### 5a. Keep ALL historical frauds and fill remaining slots with normals (scaling to `80,000` rows)
-A fixed `50/50` context (`2,000` frauds + `2,000` normals) discards nearly `90%` of the normal training pool — including legitimate travelers, movers, and high-velocity e-commerce shoppers that define the hard-negative boundary. Because `TabFM 1.1` accepts up to **`80,000` context rows** (an 8x expansion over `TabFM 1.0`), a better context rule is: **keep every historical fraud (up to half the budget) and fill every remaining slot with deterministic normal rows.** Below we apply that exact `UNION ALL` + `CROSS JOIN fraud_stats` SQL pattern to our `20,000`-row training pool (`2,000` frauds + `18,000` normals); on larger production archives, raise `20000` to `80000` without changing the SQL structure.
+A fixed `50/50` context (`2,000` frauds + `2,000` normals) discards nearly `90%` of the normal training pool — including legitimate travelers, movers, and high-velocity e-commerce shoppers that define the hard-negative boundary. Because `TabFM 1.1` accepts up to **`80,000` context rows** (an `8x` expansion over `TabFM 1.0`), a better rule is to **keep every historical fraud (up to half the budget) and fill every remaining slot with deterministic normal rows.** Below we apply that `UNION ALL` + `CROSS JOIN fraud_stats` pattern to our `20,000`-row training pool (`2,000` frauds + `18,000` normals). On larger production archives, raise `20000` to `80000` with no structural SQL change.
 
 ### 5b. Heavy-tail `LOG1P` pre-conditioning in SQL
 Step 1's `ML.DESCRIBE_DATA` profile showed wide right tails across swipe gaps, distances, merchant spend, and alert counts. Applying `LN(1.0 + GREATEST(CAST(col AS FLOAT64), 0.0))` identically to the 14 non-negative skewed features in both context and prediction subqueries compresses extreme outliers while leaving binary flags (`card_present`, `prev_chip_tx`), bounded ratios (`spend_share_24h`), and signed deltas (`call_alert_delta_14d`) untouched.
@@ -989,7 +989,7 @@ display(pd.DataFrame(opt_rows)[[
 
 ### 5c. Live `n_ensembles` sweep and real token billing audit (`gen_ai_stats`)
 
-On `TabFM 1.1`, `n_ensembles` defaults to **`4`** and accepts any integer in **`[1, 32]`** (passing `n_ensembles` to `'TabFM 1.0'` fails at query analysis time). Because TabFM token billing is active at **`$0.05 / 1M` input tokens** and **`$0.20 / 1M` output tokens** — scaling linearly with `n_ensembles` — sweeping `n_ensembles` across **`[1, 2, 4, 8]`** and auditing real billed tokens from `INFORMATION_SCHEMA.JOBS.gen_ai_stats` (filtering `statement_type <> 'SCRIPT'`) exposes the exact cost-vs-quality knee.
+On `TabFM 1.1`, `n_ensembles` defaults to **`4`** and accepts any integer in **`[1, 32]`** (passing `n_ensembles` to `'TabFM 1.0'` fails at query analysis time). TabFM token billing is active at **`$0.05 / 1M` input tokens** and **`$0.20 / 1M` output tokens** and scales linearly with `n_ensembles`. Sweeping `n_ensembles` across **`[1, 2, 4, 8]`** and auditing real billed tokens from `INFORMATION_SCHEMA.JOBS.gen_ai_stats` (filtering `statement_type <> 'SCRIPT'`) exposes the exact cost-vs-quality knee.
 
 Below we run all four `n_ensembles` values uncached on the `20,000`-row `All-Frauds + LOG1P` context scoring `dev_val` (`4,000` rows), pull real billed token counts from `gen_ai_stats` (plus our `100,000`-row OOT job from Step 5b), and plot **Chart 2**.
 
@@ -1179,7 +1179,7 @@ plt.show()
 
 ### 5d. SQL post-process explainability: counterfactual reason codes and `AI.KEY_DRIVERS`
 
-`AI.PREDICT` does not emit native SHAP values, but fraud operations need two distinct levels of explanation — both computable in pure BigQuery SQL over the materialized predictions:
+`AI.PREDICT` does not emit native SHapley Additive exPlanations (SHAP) values, but fraud operations need two distinct levels of explanation — both computable in pure BigQuery SQL over the materialized predictions:
 
 1. **Per-alert counterfactual reason codes (single `AI.PREDICT` call):** For the top `10` flagged OOT alerts, replace each of the `18` features one at a time with its clean-population median (`10 * 19 = 190` probe rows scored in one call) and measure the exact log-odds drop $\Delta \operatorname{logit}_j = \operatorname{logit}(p_{\text{orig}}) - \operatorname{logit}(p_{-j})$. Because the Bayes prior-shift offset is additive in log-odds space, it cancels identically between $p_{\text{orig}}$ and $p_{-j}$, so raw and recalibrated reason codes agree to machine precision.
 2. **Queue-level segment drivers (`1:1` balanced `functions/ai_key_drivers` (`AI.KEY_DRIVERS`)):** Pair the top `500` OOT TabFM alerts (`is_tabfm_alert = TRUE`) with `500` deterministic clean reference rows (`is_tabfm_alert = FALSE`). Balancing `1:1` ensures rare alert patterns exceed `min_apriori_support => 0.05` and surfaces the multi-feature risk combinations dominating the investigator queue.
@@ -1424,7 +1424,7 @@ display(oot_summary)
 
 ### Decision table across measured TabFM configurations
 
-Every metric below comes directly from this notebook's live BigQuery runs (`dev_val`: `4,000` rows, `400` frauds; `oot`: `100,000` rows, `25` frauds with concept drift; `TabFM 1.0` ran `dev_val` `AI.EVALUATE` in `68.83s` vs. `2.58s` for `TabFM 1.1` — `26.7x` faster — and does not support `n_ensembles`).
+Every metric below comes directly from this notebook's live BigQuery runs on `dev_val` (`4,000` rows, `400` frauds) and `oot` (`100,000` rows, `25` frauds with concept drift). In Step 2, `TabFM 1.1` ran `AI.EVALUATE` on `dev_val` in `2.58s` vs. `68.83s` for `TabFM 1.0` (`26.7x` faster), and only `TabFM 1.1` supports `n_ensembles`.
 
 | Dimension | Naive uniform `10k` (`TabFM 1.1`) | `50/50` `4k` Raw (`TabFM 1.1`) | `50/50` `4k` + Bayes (`TabFM 1.1`) | All-Frauds `20k` + `LOG1P` + Bayes (`e=1`) | All-Frauds `20k` + `LOG1P` + Bayes (`e=4`, default) |
 |---|---|---|---|---|---|
@@ -1441,5 +1441,5 @@ Every metric below comes directly from this notebook's live BigQuery runs (`dev_
 Zero-training `TabFM 1.1` shines when a new fraud vector appears overnight, a schema changes weekly, or a team needs a calibrated baseline in a single SQL query without a training lifecycle. When scoring tens of millions of transactions per day on a stable schema, however, paying per-token inference on the `99%` of obviously clean transactions is unnecessary.
 
 In mature fraud systems, pair `TabFM 1.1` with trained BigQuery ML models in a **two-stage cascade** (implemented and benchmarked end-to-end on real card transactions in `bigquery-ml/workflows/two_stage_fraud_cascade` (`bigquery-ml/workflows/two_stage_fraud_cascade/`)):
-1. **Stage 1 (fast BigQuery ML filter, pure slot cost):** Train a supervised `bigquery-ml/models/boosted_tree_classifier` (`BOOSTED_TREE_CLASSIFIER`) or import a deep tabular model such as TabNet via `bigquery-ml/models/imported` (`IMPORTED` ONNX models) (see `bigquery-ml/workflows/anomaly_fraud_detection` (`bigquery-ml/workflows/anomaly_fraud_detection/`) for unsupervised vs. supervised credit-card fraud comparisons) to clear `99%` of routine traffic inside BigQuery at zero token spend.
-2. **Stage 2 (`TabFM 1.1` grey-zone re-ranker, ~`100x` lower token spend):** Route only the `Top 1%` grey-zone transactions to `AI.PREDICT(..., model => 'TabFM 1.1', n_ensembles => 4)` conditioned on the freshest labeled frauds (up to `80,000` rows), apply inline Bayes prior-odds adjustment, generate counterfactual reason codes on the highest-risk alerts, and track ongoing feature drift and calibration with `bigquery-ml/functions/evaluation` (`ML.METRICS`) and `bigquery-ml/functions/model_monitoring` (`model_monitoring`).
+1. **Stage 1 (fast BigQuery ML filter, pure slot cost):** Train a supervised `bigquery-ml/models/boosted_tree_classifier` (`BOOSTED_TREE_CLASSIFIER`) or import a deep tabular model via `bigquery-ml/models/imported` (`IMPORTED` ONNX models) to clear `99%` of routine traffic inside BigQuery at zero token spend (see `bigquery-ml/workflows/anomaly_fraud_detection` (`bigquery-ml/workflows/anomaly_fraud_detection/`) for unsupervised vs. supervised credit-card fraud comparisons).
+2. **Stage 2 (`TabFM 1.1` grey-zone re-ranker, ~`100x` lower token spend):** Route only the `Top 1%` grey-zone transactions to `AI.PREDICT(..., model => 'TabFM 1.1', n_ensembles => 4)` conditioned on the freshest labeled frauds (up to `80,000` rows), then apply inline Bayes prior-odds adjustment and generate counterfactual reason codes on top alerts. Track ongoing feature drift and calibration with `bigquery-ml/functions/evaluation` (`ML.METRICS`) and `bigquery-ml/functions/model_monitoring` (`model_monitoring`).

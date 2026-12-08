@@ -35,6 +35,7 @@ from bigquery_data_science.tooling.markdown_anchors import (
     slugify,
 )
 from bigquery_data_science.tooling.markdown_check import (
+    MAX_WORKFLOW_INDEX_ROW_WORDS,
     check_markdown_file,
     check_markdown_files,
     check_markdown_text,
@@ -1616,3 +1617,191 @@ def test_count_parity_passes_on_live_repository() -> None:
         )
         == 0
     )
+
+
+def _write_clean_prose_fixture_repo(root: Path) -> None:
+    """Create a minimal clean repository fixture exercising all three prose style guardrails."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "README.md").write_text(
+        "# Demo Repo\n\n"
+        "![badge](https://example.com/badge.svg)\n"
+        "<!-- single-line comment with ! -->\n"
+        "<!--\nmulti-line comment with !\n-->\n"
+        "Compare `x != y` and `` `!` `` safely; Namespace != Folder.\n\n"
+        "> [!NOTE]\n"
+        "> Standard GitHub callouts remain valid.\n\n"
+        "!pip install google-cloud-bigquery\n"
+        "!apt-get update\n"
+        "!gcloud auth list\n\n"
+        "```python\n"
+        'print("Hello from Wave A!")\n'
+        "```\n",
+        encoding="utf-8",
+    )
+    for excluded_name in ("PLANS.md", "CHANGELOG.md"):
+        (root / excluded_name).write_text(
+            f"# {excluded_name}\n\n"
+            "Tracks Wave A, Wave B, Wave C, Wave D, earlier draft, "
+            "earlier version of this notebook, and revised after retesting.\n",
+            encoding="utf-8",
+        )
+    for governance_name in ("CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md"):
+        (root / governance_name).write_text(
+            f"# {governance_name}\n\n"
+            "Document forbidden phrases like Wave A, earlier draft, and "
+            "revised after retesting without prose exclamation marks (`` `!` ``).\n",
+            encoding="utf-8",
+        )
+
+    skill_ref = root / "skills" / "bigquery-ml" / "reference"
+    skill_ref.mkdir(parents=True)
+    (root / "skills" / "bigquery-ml" / "SKILL.md").write_text(
+        "---\nname: bigquery-ml\ndescription: Clean skill.\n---\n# BigQuery ML\n\n"
+        "Calm evidence-first guidance.\n",
+        encoding="utf-8",
+    )
+    (skill_ref / "guide.md").write_text(
+        "# Guide\n\nConcise pattern summary with verified metrics.\n",
+        encoding="utf-8",
+    )
+
+    long_url = "https://example.com/" + ("segment/" * 25) + "workflow/"
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        wf_readme = root / domain / "workflows" / "README.md"
+        wf_readme.parent.mkdir(parents=True, exist_ok=True)
+        exact_85_words = " ".join(f"word{i}" for i in range(1, 83))
+        wf_readme.write_text(
+            "# Workflows\n\n"
+            "| Workflow | Models | What It Shows |\n"
+            "| --- | --- | --- |\n"
+            f"| [Demo Workflow]({long_url}) | `LOGISTIC_REG` | {exact_85_words} |\n",
+            encoding="utf-8",
+        )
+
+    nb_path = root / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    nb_path.parent.mkdir(parents=True, exist_ok=True)
+    nb_payload = {
+        "cells": [
+            {
+                "cell_type": "markdown",
+                "source": [
+                    "![tracker](https://example.com/pixel?a=1)\n",
+                    "<!--- header table --->\n",
+                    "# Demo Workflow\n\n",
+                    "You do not need to wave a flag when checking `a != b`.\n\n",
+                    "```sql\n",
+                    "-- Wave B example inside fenced SQL!\n",
+                    "SELECT 1;\n",
+                    "```\n",
+                ],
+            }
+        ],
+        "metadata": {},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    nb_path.write_text(json.dumps(nb_payload), encoding="utf-8")
+
+
+def test_markdown_style_guardrails_allow_code_comments_images_magics_and_excluded_docs(
+    tmp_path: Path,
+) -> None:
+    _write_clean_prose_fixture_repo(tmp_path)
+    assert check_markdown_files(tmp_path) == []
+    assert main(["check-markdown", "--repo-root", str(tmp_path)]) == 0
+    assert MAX_WORKFLOW_INDEX_ROW_WORDS == 85
+
+
+def test_markdown_prose_style_guardrails_reject_leaks_exclamations_and_bloated_rows(
+    tmp_path: Path,
+) -> None:
+    # Guardrail A: Editorial-history / build-wave leaks in reader-facing .md and .ipynb
+    leak_repo = tmp_path / "leak_repo"
+    _write_clean_prose_fixture_repo(leak_repo)
+    guide_path = leak_repo / "skills" / "bigquery-ml" / "reference" / "guide.md"
+    guide_path.write_text(
+        "# Guide\n\nAdded in Wave C after an earlier draft.\n",
+        encoding="utf-8",
+    )
+    nb_path = leak_repo / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    nb_data = json.loads(nb_path.read_text(encoding="utf-8"))
+    nb_data["cells"][0]["source"].append(
+        "\nAn earlier version of this notebook was revised after retesting in Wave D.\n"
+    )
+    nb_path.write_text(json.dumps(nb_data), encoding="utf-8")
+
+    leak_issues = check_markdown_files(leak_repo)
+    assert any("guide.md" in iss and "Wave C" in iss for iss in leak_issues)
+    assert any("guide.md" in iss and "earlier draft" in iss for iss in leak_issues)
+    assert any(
+        "demo.ipynb#cell-0" in iss and "earlier version of this notebook" in iss
+        for iss in leak_issues
+    )
+    assert any(
+        "demo.ipynb#cell-0" in iss and "revised after retesting" in iss for iss in leak_issues
+    )
+    assert any("demo.ipynb#cell-0" in iss and "Wave D" in iss for iss in leak_issues)
+    assert main(["check-markdown", "--repo-root", str(leak_repo)]) == 1
+
+    # Guardrail B: Prose exclamation marks across scoped docs, skills, and workflow notebooks
+    bang_repo = tmp_path / "bang_repo"
+    _write_clean_prose_fixture_repo(bang_repo)
+    for rel_file in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "bigquery-ml/workflows/README.md",
+        "skills/bigquery-ml/SKILL.md",
+        "skills/bigquery-ml/reference/guide.md",
+    ):
+        target = bang_repo / rel_file
+        target.write_text(
+            target.read_text(encoding="utf-8") + "\nExciting breakthrough!\n",
+            encoding="utf-8",
+        )
+    bang_nb = bang_repo / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    bang_nb_data = json.loads(bang_nb.read_text(encoding="utf-8"))
+    bang_nb_data["cells"][0]["source"].append("\nAmazing recall!\n")
+    bang_nb.write_text(json.dumps(bang_nb_data), encoding="utf-8")
+
+    bang_issues = check_markdown_files(bang_repo)
+    for expected_label in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "bigquery-ml/workflows/README.md",
+        "skills/bigquery-ml/SKILL.md",
+        "skills/bigquery-ml/reference/guide.md",
+        "bigquery-ml/workflows/demo/demo.ipynb#cell-0",
+    ):
+        assert any(
+            iss.startswith(f"{expected_label}:") and "exclamation mark" in iss
+            for iss in bang_issues
+        ), f"Expected exclamation finding for {expected_label}, got {bang_issues}"
+    assert main(["check-markdown", "--repo-root", str(bang_repo)]) == 1
+
+    # Guardrail C: Workflow-index table row word ceiling (>85 visible words)
+    row_repo = tmp_path / "row_repo"
+    _write_clean_prose_fixture_repo(row_repo)
+    bloated_desc = " ".join(f"metric{i}" for i in range(1, 88))
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        wf_readme = row_repo / domain / "workflows" / "README.md"
+        wf_readme.write_text(
+            "# Workflows\n\n"
+            "| Workflow | Models | What It Shows |\n"
+            "| --- | --- | --- |\n"
+            f"| [Bloated Workflow](bloated/) | `LOGISTIC_REG` | {bloated_desc} |\n",
+            encoding="utf-8",
+        )
+
+    row_issues = check_markdown_files(row_repo)
+    for domain in ("bigquery-ml", "bigquery-ai"):
+        expected_path = f"{domain}/workflows/README.md:5:"
+        assert any(
+            iss.startswith(expected_path)
+            and f"exceeding max of {MAX_WORKFLOW_INDEX_ROW_WORDS}" in iss
+            for iss in row_issues
+        ), f"Expected row-budget finding for {domain}, got {row_issues}"
+    assert main(["check-markdown", "--repo-root", str(row_repo)]) == 1

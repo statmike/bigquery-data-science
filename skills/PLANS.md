@@ -73,7 +73,7 @@ A skill is a directory under `skills/<name>/` (symlinked into `.agents/skills/<n
 All skill markdown, domain reference guides, notebooks, and maintainer Python code adhere to four repository-wide standards:
 
 1. **100% Additive & Backward-Compatible**: Existing CLI commands, positional arguments, flags, MCP tool names/schemas, Python exports, and skill paths are never incompatibly altered in `0.x` minor or patch releases. New modes use opt-in flags, and new BigQuery features are appended as new numbered examples.
-2. **Simple Code & Simple English**: Python modules use flat control flow, named constants instead of magic literals, and strict `mypy` typing. Prose opens with a plain-English summary (*what it does, when to use it, and what it requires*) and uses scannable tables over dense paragraphs.
+2. **Simple Code & Simple English**: Python modules use flat control flow, named constants instead of magic literals, and strict `mypy` typing. Prose opens with a plain-English summary (*what it does, when to use it, and what it requires*) and uses scannable tables over dense paragraphs — see the full density budgets, acronym rules, and Before/After examples in [`CONTRIBUTING.md`](../CONTRIBUTING.md#writing-style--plain-english-guide) (*Writing Style & Plain-English Guide*).
 3. **Vertical-First Mermaid Diagrams (`flowchart TD`)**: Always open with `%%{init: {'flowchart': {'wrappingWidth': 360, 'nodeSpacing': 24, 'rankSpacing': 28}}}%%` so Mermaid does not wrap node text at its `200px` (`~20`-character) default. Orient the top-level flow vertically (`flowchart TD`), cap horizontal width at $\le 3$ nodes per rank (`direction LR` inside horizontal stage subgraphs with `A ~~~ B ~~~ C` invisible rank links to lock left-to-right order), keep lines $\le 45$ chars with `<br/>`, and quote labels containing special characters (`id["Label (Detail)"]`).
 4. **Clean Markdown & Table Compilation**: Every `.md` file and `.ipynb` markdown cell must compile cleanly with balanced code fences, consistent GFM table column counts across every row, no unescaped `|` characters in cells, and 100% verified relative links and `#anchors`.
 
@@ -96,13 +96,15 @@ When bumping versions across the repository:
 3. Verify parity with `uv run bigquery-data-science bump-version --check` and re-lock dependencies with `UV_NO_CONFIG=1 uv lock`.
 
 #### Adding or updating a model, function, or workflow
+- [ ] Follow the [Writing Style & Plain-English Guide](../CONTRIBUTING.md#writing-style--plain-english-guide) (plain-English openings, per-layer density budgets, spelled-out acronyms, and zero exclamation marks in prose).
 - [ ] Update the ground-truth notebook/SQL and `<domain>/reference/*.md` in `bigquery-ml/` or `bigquery-ai/`.
 - [ ] Update the corresponding Lens 2 decision guide in `skills/<domain>/reference/<bucket>.md` (and `skills/bigquery-data-science/reference/namespace-matrix.md` if adding a new symbol).
 - [ ] Run `uv run bigquery-data-science sync-syntax` to regenerate Lens 3 syntax cards and `syntax/INDEX.md`.
 - [ ] Run `uv run bigquery-data-science sync-narratives` to regenerate Lens 4 narrative markdown files.
 - [ ] Run `uv run bigquery-data-science sanitize-notebooks --check` to verify zero hardcoded GCP project IDs or local credentials in committed notebooks.
 - [ ] Run `uv run bigquery-data-science manifest --all --version <version>` to refresh `skill.manifest.json`.
-- [ ] Run `uv run bigquery-data-science sweep` and confirm all 7 verification stages exit `0`.
+- [ ] Run `uv run bigquery-data-science check-counts` to verify dynamic count, workflow-index, and visual asset parity.
+- [ ] Run `uv run bigquery-data-science sweep` and confirm all verification stages exit `0`.
 
 #### Adopting or retiring a pinned model version (Monthly Model-Currency & API Behavior Check)
 - [ ] On every monthly audit, probe live BigQuery endpoints and upstream Vertex AI / BigQuery reference pages to verify the four `preferred_defaults` tiers in `skills/pinned-models.json`:

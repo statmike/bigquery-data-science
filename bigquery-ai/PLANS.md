@@ -1089,6 +1089,8 @@ prompt: `"If any value is not found, return an empty string — never return the
 
 ### Change types and checklists
 
+All new and updated README rows, skill guides, and notebook markdown cells follow the repository-wide [Writing Style & Plain-English Guide](../CONTRIBUTING.md#writing-style--plain-english-guide) (plain-English openings, per-layer density budgets, spelled-out acronyms, and zero exclamation marks in prose).
+
 #### Status change (Preview → GA)
 
 A function moves from Preview to GA. Mostly status labels — **except where *Tracked open questions — the Preview watch list* below has a row for that function.** GA is when undocumented behavior gets pinned down, defaults stop moving, and restrictions lift, so start there and work the checklist second.
@@ -1143,8 +1145,8 @@ A completely new BigQuery AI function is released.
 
 A new end-to-end workflow notebook is added.
 
-- [ ] Create `workflows/{name}/` folder with `.ipynb` notebook
-- [ ] `workflows/README.md`: Add to the workflow index table
+- [ ] Create `workflows/{name}/` folder with `.ipynb` notebook following the [Writing Style & Plain-English Guide](../CONTRIBUTING.md#writing-style--plain-english-guide)
+- [ ] `workflows/README.md`: Add to the workflow index table (`30–60` words, `<= 85` words hard ceiling)
 - [ ] `README.md`: Add to the workflow table in the landing page
 - [ ] Cross-reference: Add `**Functions used:**` line to the workflow's overview cell
 - [ ] Cross-reference: Add the workflow to the `**Featured in:**` line of each function notebook it uses
