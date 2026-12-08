@@ -1434,6 +1434,7 @@ def _stage_mirrored_parity_repo(dest: Path) -> Path:
         "plugin.json",
         ".claude-plugin/marketplace.json",
         "bigquery-ml/README.md",
+        "bigquery-ml/workflows/README.md",
         "bigquery-ai/README.md",
         "bigquery-ai/workflows/README.md",
         "docs/assets/readme_architecture.svg",

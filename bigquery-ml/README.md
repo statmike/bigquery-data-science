@@ -117,7 +117,7 @@ Model-free `ML.*` utilities that transform or score data directly (no model requ
 
 ## Workflows
 
-End-to-end SQL logic composing preprocessing + a model lifecycle into a real task.
+End-to-end SQL logic composing preprocessing + a model lifecycle into a real task. See [workflows/](workflows/) for the categorized workflow index, runtime notes, and conventions.
 
 | Workflow | Models / Functions used | What it does |
 |----------|-------------------------|--------------|

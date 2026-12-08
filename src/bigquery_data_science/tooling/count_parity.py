@@ -1324,6 +1324,14 @@ def _check_workflow_index_completeness(
         )
         wf_readme_path = workflows_dir / "README.md"
         wf_readme = wf_readme_path.read_text(encoding="utf-8") if wf_readme_path.is_file() else None
+        if wf_readme is None:
+            findings.append(
+                CountParityFinding(
+                    category="workflow-index",
+                    path=f"{domain}/workflows/README.md",
+                    message="missing required workflow index README.md",
+                )
+            )
         guide_path = skills_root / guide_rel
         guide_text = guide_path.read_text(encoding="utf-8") if guide_path.is_file() else ""
 

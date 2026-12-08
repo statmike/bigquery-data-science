@@ -40,7 +40,7 @@ One folder per function, `{name}.ipynb` + `{name}.sql` — exactly the per-funct
 
 ### 3. `workflows/` — Composed end-to-end SQL logic
 
-One notebook per workflow. Combines preprocessing functions + a model lifecycle into a real task (e.g. churn classification end to end). **Workflows = what to do, in SQL (logic).**
+One notebook per workflow, indexed by category in [`workflows/README.md`](workflows/README.md). Combines preprocessing functions + a model lifecycle into a real task (e.g. churn classification end to end). **Workflows = what to do, in SQL (logic).**
 
 ### 4. `pipelines/` — Orchestration / MLOps
 
@@ -60,6 +60,7 @@ One folder per orchestration approach. Takes the SQL logic of a workflow and **o
 - `RESOURCES.md` — the index to the deep per-item reference (scope, section map, BigFrames pointer)
 - `reference/` — the deep per-item reference itself, one page per section: `comparison-tables.md`, `create-model-model-types.md`, `model-lifecycle-functions.md`, `model-free-functions.md`, `model-management-monitoring.md`
 - `setup/README.md` — one-stop setup reference (connections, IAM, CREATE MODEL deep dive, quotas, BigFrames)
+- `workflows/README.md` — categorized workflow index, runtime notes, and authoring conventions (mirrors `bigquery-ai/workflows/README.md`)
 - `overview.ipynb` — a short interactive tour (one example per category), grown as content is added
 
 ---
