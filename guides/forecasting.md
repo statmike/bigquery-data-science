@@ -67,10 +67,13 @@ flowchart TD
 
 Start in `bigquery-ai/` to generate working forecasts and anomaly flags in minutes without creating or maintaining a model object. These notebooks teach you how to pin `TimesFM 2.5` or covariate-aware `TimesFM 3.0`, quarantine constant flatline series before anomaly scoring, and synthesize forecast changes into a structured executive readout.
 
-- **[`AI.FORECAST` deep dive](../bigquery-ai/functions/ai_forecast/ai_forecast.ipynb)** — Covers univariate `TimesFM 2.5`, multivariate `TimesFM 3.0` with past and future covariates, `context_window` sizing, and why pinning `model =>` prevents silent version shifts.
-- **[`AI.DETECT_ANOMALIES` deep dive](../bigquery-ai/functions/ai_detect_anomalies/ai_detect_anomalies.ipynb)** — Demonstrates two-table and single-table anomaly scoring alongside the `STDDEV_POP` flatline quarantine that stops stuck sensors from raising false alarms.
-- **[Time Series Intelligence workflow](../bigquery-ai/workflows/time_series_intelligence/time_series_intelligence.ipynb)** — Chains `AI.FORECAST`, `AI.DETECT_ANOMALIES`, `AI.EVALUATE`, `AI.KEY_DRIVERS`, and typed `AI.AGG` into an end-to-end narrative with live `gen_ai_stats` token auditing.
-- **[Predictive AI reference guide](../skills/bigquery-ai/reference/predictive-ai.md)** — Compact reference covering `TimesFM` version limits, status-column filtering (`IS NULL` vs. empty string), and result materialization.
+| Notebook | Approach | Models & Functions | Why It Matters |
+| :--- | :--- | :--- | :--- |
+| **[`AI.FORECAST` deep dive](../bigquery-ai/functions/ai_forecast/ai_forecast.ipynb)** | **BigQuery AI** | `AI.FORECAST` (`TimesFM 2.5` / `3.0`), `ML.METRICS` | Covers univariate `TimesFM 2.5`, multivariate `TimesFM 3.0` with past and future covariates, `context_window` sizing, and why pinning `model =>` prevents silent version shifts. |
+| **[`AI.DETECT_ANOMALIES` deep dive](../bigquery-ai/functions/ai_detect_anomalies/ai_detect_anomalies.ipynb)** | **BigQuery AI** | `AI.DETECT_ANOMALIES` | Demonstrates two-table and single-table anomaly scoring alongside the `STDDEV_POP` flatline quarantine that stops stuck sensors from raising false alarms. |
+| **[Time Series Intelligence workflow](../bigquery-ai/workflows/time_series_intelligence/time_series_intelligence.ipynb)** | **BigQuery AI** | `AI.FORECAST`, `AI.DETECT_ANOMALIES`, `AI.EVALUATE`, `AI.KEY_DRIVERS`, `AI.AGG` | Chains forecasting, anomaly detection, segment attribution, and typed executive synthesis into one SQL workflow with live `gen_ai_stats` token auditing. |
+
+**Related reference:** [Predictive AI reference guide](../skills/bigquery-ai/reference/predictive-ai.md) — covers `TimesFM` version limits, status-column filtering (`IS NULL` vs. empty string), and result materialization.
 
 **Watch out for:** Always pin `model => 'TimesFM 2.5'` or `'TimesFM 3.0'` explicitly, filter status columns with `IS NULL` (not `= ''`), and materialize `AI.FORECAST` outputs before running downstream evaluations.
 
@@ -80,10 +83,12 @@ Start in `bigquery-ai/` to generate working forecasts and anomaly flags in minut
 
 Step into `bigquery-ml/` when your team needs persisted model artifacts, explicit holiday calendars, inspectable regressor coefficients, or a global tabular model trained across many related series. Begin with model-free decomposition to spot permanent level shifts and data outages before training, then compare per-series `ARIMA_PLUS` models against lag-engineered regression models.
 
-- **[Model-free time-series diagnostics](../bigquery-ml/functions/time_series/time_series.ipynb)** — Runs `ML.TREND`, `ML.SEASONALITY`, and `ML.DETECT_CHANGE_POINTS` with no `CREATE MODEL`, showing why data outages can look like structural breaks if gaps are not profiled first.
-- **[`ARIMA_PLUS` model deep dive](../bigquery-ml/models/arima_plus/arima_plus.ipynb)** — Covers single-series and multi-series univariate forecasting (`time_series_id_col`), holiday effects, `ML.EXPLAIN_FORECAST`, and missing-day interpolation behavior.
-- **[`ARIMA_PLUS_XREG` model deep dive](../bigquery-ml/models/arima_plus_xreg/arima_plus_xreg.ipynb)** — Adds known-future external regressors on the identical evaluation window and documents option differences from plain `ARIMA_PLUS`.
-- **[Regression-Based Forecasting workflow](../bigquery-ml/workflows/regression_based_forecasting/regression_based_forecasting.ipynb)** — Builds calendar, lag, and direct multi-step (`LEAD`) features for `LINEAR_REG` and `BOOSTED_TREE_REGRESSOR`, benchmarking leaked, recursive, and direct horizons against `ARIMA_PLUS`.
+| Notebook | Approach | Models & Functions | Why It Matters |
+| :--- | :--- | :--- | :--- |
+| **[Model-free time-series diagnostics](../bigquery-ml/functions/time_series/time_series.ipynb)** | **BigQuery ML** | `ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`, `ARIMA_PLUS` | Runs model-free decomposition before training and proves why data outages can mimic structural breaks when missing dates are not audited first. |
+| **[`ARIMA_PLUS` model deep dive](../bigquery-ml/models/arima_plus/arima_plus.ipynb)** | **BigQuery ML** | `ARIMA_PLUS`, `ML.FORECAST`, `ML.EXPLAIN_FORECAST`, `ML.ARIMA_EVALUATE`, `ML.ARIMA_COEFFICIENTS`, `ML.HOLIDAY_INFO` | Covers single-series and multi-series univariate forecasting (`time_series_id_col`), built-in holiday effects, decomposition, and missing-day interpolation. |
+| **[`ARIMA_PLUS_XREG` model deep dive](../bigquery-ml/models/arima_plus_xreg/arima_plus_xreg.ipynb)** | **BigQuery ML** | `ARIMA_PLUS_XREG`, `ML.FORECAST`, `ML.EXPLAIN_FORECAST`, `ML.ARIMA_EVALUATE`, `ML.ARIMA_COEFFICIENTS` | Adds known-future external regressors on the identical evaluation window and documents option differences from plain `ARIMA_PLUS`. |
+| **[Regression-Based Forecasting workflow](../bigquery-ml/workflows/regression_based_forecasting/regression_based_forecasting.ipynb)** | **BigQuery ML** | `LINEAR_REG`, `BOOSTED_TREE_REGRESSOR`, `ML.EVALUATE`, `ML.PREDICT` | Builds calendar, lag, and direct multi-step (`LEAD`) features, benchmarking leaked, recursive, and direct horizons against `ARIMA_PLUS`. |
 
 **Watch out for:** Model-free change-point detection gap-fills missing dates first, so an ingestion outage can look like a real structural break unless you audit missing timestamps upfront.
 
@@ -93,8 +98,10 @@ Step into `bigquery-ml/` when your team needs persisted model artifacts, explici
 
 A single holdout window hides seasonal shifts, reporting-lag embargoes, lookahead leakage, and under-covered prediction intervals. These twin workflows evaluate `TimesFM` and `ARIMA_PLUS` on the identical multi-store retail demand panel across four rolling origins using volume-pooled Weighted Absolute Percentage Error (`WAPE`), Mean Absolute Scaled Error (`MASE`), Forecast Value Added (`FVA`) against Seasonal Naive, and Out-of-Fold (`OOF`) interval calibration.
 
-- **[TimesFM Rolling-Origin Backtesting](../bigquery-ai/workflows/timesfm_backtesting/timesfm_backtesting.ipynb)** — Scores all series and origins in one SQL query via composite `id_cols`, quantifies lookahead leakage from past-only covariates, audits live `TimesFM 3.0` token spend, and reaches `6.48%` `WAPE` (`+5.69` `FVA` points) with calibrated `80%` intervals while keeping the `100%`-history production forecast separate.
-- **[ARIMA Rolling-Origin Backtesting](../bigquery-ml/workflows/arima_backtesting/arima_backtesting.ipynb)** — Runs the identical panel and `S&OP` diagnostic views for `ARIMA_PLUS` and `ARIMA_PLUS_XREG` (`7.48%` `WAPE`, `+4.69` `FVA` points), demonstrating the reporting-lag embargo rule (`trained_horizon = gap + H`, where `H` is the forecast horizon), composite-ID training (`4.19x` faster, zero leakage), `ML.EXPLAIN_FORECAST`, and scale-aware `OOF` interval calibration (`-14.2%` Winkler score).
+| Notebook | Approach | Models & Functions | Why It Matters |
+| :--- | :--- | :--- | :--- |
+| **[TimesFM Rolling-Origin Backtesting](../bigquery-ai/workflows/timesfm_backtesting/timesfm_backtesting.ipynb)** | **BigQuery ML + AI** | `AI.FORECAST` (`TimesFM 2.5` / `3.0`), `AI.EVALUATE`, `AI.AGG`, `ML.METRICS` | Scores all series and origins in one SQL query via composite `id_cols`, quantifies past-covariate leakage, audits live `TimesFM 3.0` tokens, and reaches `6.48%` `WAPE` (`+5.69` `FVA` points) with calibrated `80%` intervals. |
+| **[ARIMA Rolling-Origin Backtesting](../bigquery-ml/workflows/arima_backtesting/arima_backtesting.ipynb)** | **BigQuery ML** | `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, `ML.FORECAST`, `ML.EXPLAIN_FORECAST`, `ML.ARIMA_EVALUATE`, `ML.ARIMA_COEFFICIENTS`, `ML.METRICS` | Runs the identical panel and `S&OP` diagnostic views (`7.48%` `WAPE`, `+4.69` `FVA` points), demonstrating `trained_horizon = gap + H` (where `H` is the forecast horizon), composite-ID training (`4.19x` faster), and `OOF` calibration (`-14.2%` Winkler score). |
 
 **Watch out for:** Keep the shipped `100%`-history production forecast as a separate final pass rather than serving a backtest fold, and never place past-only signals in `future_covariate_cols`.
 
@@ -104,9 +111,11 @@ A single holdout window hides seasonal shifts, reporting-lag embargoes, lookahea
 
 Real product catalogs mix intermittent items, brand-new launches with days of history, geographic rollups, multi-cadence planning calendars, and market shares that must sum to `100%`. Each workflow below addresses one of those constraints in pure SQL without moving data out of BigQuery.
 
-- **[Cold-Start & Demand-Regime Forecasting](../bigquery-ai/workflows/cold_start_forecasting/cold_start_forecasting.ipynb)** — Routes every Stock-Keeping Unit (`SKU`) using Syntetos-Boylan Classification (`SBC`) via Average Demand Interval (`ADI`) and Squared Coefficient of Variation (`CV²`), quarantines flatlines, and matches `< 14`-day launches to mature donors via `AI.EMBED` and `VECTOR_SEARCH`, cutting `TimesFM 3.0` `WAPE` from `161.50%` raw 7-day history to `6.15%` (`5.08%` with SQL Empirical-Bayes scaling).
-- **[Hierarchical Forecasting](../bigquery-ml/workflows/hierarchical_forecasting/hierarchical_forecasting.ipynb)** — Compares built-in bottom-up reconciliation (`hierarchical_time_series_cols`) against custom top-down forecast proportions across a four-level geographic retail hierarchy.
-- **[Temporal Reconciliation, Weather Regressors & Market-Share Forecasting](../bigquery-ml/workflows/temporal_and_share_forecasting/temporal_and_share_forecasting.ipynb)** — Engineers SQL holiday ramps, Fourier harmonics, and degree-day regressors (`7.66%` down to `1.66%` `WAPE`), reconciles daily, weekly, and 4-week plans via Temporal Hierarchies for Forecasting (`THieF`) structural Weighted Least Squares (`WLS`), and applies Centered Log-Ratio (`CLR`) softmax closure so channel shares stay nonnegative and sum to `100.000%`.
+| Notebook | Approach | Models & Functions | Why It Matters |
+| :--- | :--- | :--- | :--- |
+| **[Cold-Start & Demand-Regime Forecasting](../bigquery-ai/workflows/cold_start_forecasting/cold_start_forecasting.ipynb)** | **BigQuery ML + AI** | `AI.EMBED` (`embeddinggemma-300m`), `VECTOR_SEARCH`, `AI.FORECAST` (`TimesFM 3.0`), `ML.METRICS` | Routes Stock-Keeping Units (`SKUs`) via Syntetos-Boylan Classification (`SBC` — Average Demand Interval (`ADI`) and Squared Coefficient of Variation (`CV²`)), quarantines flatlines, and matches `< 14`-day launches to mature donors, cutting `TimesFM 3.0` `WAPE` from `161.50%` to `6.15%` (`5.08%` with Empirical-Bayes scaling). |
+| **[Hierarchical Forecasting](../bigquery-ml/workflows/hierarchical_forecasting/hierarchical_forecasting.ipynb)** | **BigQuery ML** | `ARIMA_PLUS` (`hierarchical_time_series_cols`), `ML.FORECAST`, `ML.EVALUATE` | Compares built-in bottom-up reconciliation against custom top-down forecast proportions across a four-level geographic retail hierarchy. |
+| **[Temporal Reconciliation, Weather Regressors & Market-Share Forecasting](../bigquery-ml/workflows/temporal_and_share_forecasting/temporal_and_share_forecasting.ipynb)** | **BigQuery ML** | `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, `ML.FORECAST`, `ML.ARIMA_COEFFICIENTS`, `ML.ARIMA_EVALUATE`, `ML.METRICS` | Engineers holiday ramps, Fourier harmonics, and degree days (`7.66%` to `1.66%` `WAPE`), reconciles daily/weekly/4-week plans via Temporal Hierarchies for Forecasting (`THieF`) structural Weighted Least Squares (`WLS`), and applies Centered Log-Ratio (`CLR`) softmax closure so channel shares stay nonnegative and sum to `100.000%`. |
 
 **Watch out for:** Do not feed `< 14`-day product launches directly into univariate forecasting or score intermittent items with Mean Absolute Percentage Error (`MAPE`), which silently discards zero-sale days.
 
@@ -116,10 +125,13 @@ Real product catalogs mix intermittent items, brand-new launches with days of hi
 
 Once backtest accuracy, regime routing, and reconciliation are verified, wrap the SQL into an unattended refresh schedule with built-in data-quality gates. Pick the lightest orchestrator your team already runs, and review Playbook 7 for the architectural boundary between SQL-native models and external deep-learning fleets.
 
-- **[Scheduled Queries pipeline](../bigquery-ml/pipelines/scheduled_queries/scheduled_queries.ipynb)** — Schedules a multi-statement SQL script through BigQuery Data Transfer with minimal operational overhead.
-- **[Dataform pipeline](../bigquery-ml/pipelines/dataform/dataform.ipynb)** — Adds version-controlled SQL dependency graphs and assertion gates that halt downstream forecast tables whenever validation fails.
-- **[BigQuery Pipelines](../bigquery-ml/pipelines/bigquery_pipelines/bigquery_pipelines.ipynb)** — Uses BigQuery Studio's native pipeline workflow for zero-cost SQL unit tests, mixed SQL and notebook steps, and scheduled release configurations.
-- **[Cross-Skill Playbook 7: Forecasting & Regime Routing](../skills/bigquery-data-science/reference/cross-skill-playbooks.md#playbook-7--enterprise-forecasting-rolling-origin-backtesting--regime-routing)** — Unifies the complete forecasting stack across skills and clarifies when to graduate beyond SQL-native models.
+| Notebook | Approach | Models & Functions | Why It Matters |
+| :--- | :--- | :--- | :--- |
+| **[Scheduled Queries pipeline](../bigquery-ml/pipelines/scheduled_queries/scheduled_queries.ipynb)** | **BigQuery ML** | `BOOSTED_TREE_CLASSIFIER`, `ML.VALIDATE_DATA_DRIFT`, `ML.EVALUATE` | Schedules a multi-statement SQL script through BigQuery Data Transfer with minimal operational overhead. |
+| **[Dataform pipeline](../bigquery-ml/pipelines/dataform/dataform.ipynb)** | **BigQuery ML** | `BOOSTED_TREE_CLASSIFIER`, `ML.EVALUATE`, `ML.PREDICT` | Adds version-controlled SQL dependency graphs and assertion gates that halt downstream tables whenever validation fails. |
+| **[BigQuery Pipelines](../bigquery-ml/pipelines/bigquery_pipelines/bigquery_pipelines.ipynb)** | **BigQuery ML** | `BOOSTED_TREE_CLASSIFIER`, `ML.EVALUATE`, `ML.PREDICT` | Uses BigQuery Studio's native pipeline workflow for zero-cost SQL unit tests, mixed SQL and notebook steps, and scheduled release configurations. |
+
+**Related blueprint:** [Cross-Skill Playbook 7: Forecasting & Regime Routing](../skills/bigquery-data-science/reference/cross-skill-playbooks.md#playbook-7--enterprise-forecasting-rolling-origin-backtesting--regime-routing) — unifies the complete forecasting stack across skills and clarifies when to graduate beyond SQL-native models.
 
 **Decision unlocked:** Choose the right scheduling tier and governance checks to keep recurring forecasts reliable in production.
 
