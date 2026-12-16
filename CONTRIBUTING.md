@@ -1,6 +1,6 @@
 # Contributing to `bigquery-data-science`
 
-Thank you for your interest in contributing to `bigquery-data-science`. This repository unifies **116 live-executed BigQuery ML and BigQuery AI topic notebooks and SQL scripts**, **4-Lens Agent Skills** (`skills/`), and the **zero-dependency `bigquery-data-science` Python CLI and stdio MCP server** (`src/bigquery_data_science/`).
+Thank you for your interest in contributing to `bigquery-data-science`. This repository unifies **120 live-executed BigQuery ML and BigQuery AI topic notebooks and SQL scripts**, **4-Lens Agent Skills** (`skills/`), and the **zero-dependency `bigquery-data-science` Python CLI and stdio MCP server** (`src/bigquery_data_science/`).
 
 Issues and pull requests for bug fixes, documentation improvements, release-note updates, and workflow enhancements are welcome.
 
@@ -26,8 +26,8 @@ uv run ruff format --check src tests && \
 
 - **Formatted, Linted & Typed:** `ruff format --check src tests`, `ruff check src tests`, and `mypy src` (strict mode) must exit with zero errors.
 - **Tested:** `uv run pytest -q` runs the offline unit test suite covering version parity, README link rewriting, `uv.lock` public index hygiene, the skill installer, catalog `lookup`/`search`/`triage`, the stdio MCP server, and all maintainer tooling checks.
-- **Skills & Reference Sweep:** `uv run bigquery-data-science sweep` validates all 4 skills (`validate --all`), markdown links and `#anchors` (`check-links`), `RESOURCES.md` coverage (`check-reference`), H2-sliced syntax cards (`check-syntax-sync`), model version pins (`check-pinned-models`), extracted notebook narratives (`check-narratives`), status labels (`check-status-labels`), bidirectional cross-references (`check-crossrefs`), numeric prose claims (`check-notebook-claims`), code-cell output hygiene (`sanitize-notebooks --check`), Markdown/Mermaid compilation and prose style guardrails (`check-markdown`), `.ipynb` $\to$ `.sql` companion parity & static SQL review (`check-sql-companions`), and count, workflow-index, and visual parity (`check-counts`).
-- **Headers:** `python3 architectures/headers/sync_headers.py --check` verifies all 120 notebooks and 22 domain markdown files carry current `statmike/bigquery-data-science` headers.
+- **Skills & Reference Sweep:** `uv run bigquery-data-science sweep` validates all 4 skills (`validate --all`), markdown links and `#anchors` (`check-links`, including `guides/*.md`), `RESOURCES.md` coverage (`check-reference`), H2-sliced syntax cards (`check-syntax-sync`), model version pins (`check-pinned-models`), extracted notebook narratives (`check-narratives`), status labels (`check-status-labels`), bidirectional cross-references (`check-crossrefs`), numeric prose claims (`check-notebook-claims`), code-cell output hygiene (`sanitize-notebooks --check`), Markdown/Mermaid compilation and prose style guardrails (`check-markdown`), `.ipynb` $\to$ `.sql` companion parity & static SQL review (`check-sql-companions`), and count, workflow-index, and visual parity (`check-counts`).
+- **Headers:** `python3 architectures/headers/sync_headers.py --check` verifies all 124 notebooks and 22 domain markdown files carry current `statmike/bigquery-data-science` headers (`guides/` is excluded to keep practitioner guides clean GitHub-native Markdown).
 - **Cold-Install Smoke Gate:** `./scripts/check_install.sh` builds the wheel and sdist via `uv build`, verifies the wheel is `< 2.0 MB` with zero `.ipynb` files, installs it into an isolated virtualenv, and exercises the CLI and stdio MCP server.
 - **Optional Local Pre-Commit Hooks:** Run `uv run pre-commit install` once after cloning to run `ruff format --check`, `ruff check`, `mypy`, and `bigquery-data-science sweep` automatically on `git commit` (configured in [`.pre-commit-config.yaml`](.pre-commit-config.yaml)).
 
@@ -49,9 +49,10 @@ To keep `bigquery-data-science` easy for humans to read and deterministic for ag
 2. **Simple Code & Simple English:**
    - **Python & SQL:** Prefer flat control flow, descriptive identifiers, named module-level constants instead of magic literals, full type annotations (`mypy --strict`), and small single-purpose functions. SQL scripts should use clear CTE stages and brief inline comments explaining *why* options are set.
    - **Prose:** Open every section with a plain-English summary (*what it does, when to use it, and what it requires*) before diving into syntax tables or edge cases. Prefer short sentences and comparison tables over dense paragraphs (see [Writing Style & Plain-English Guide](#writing-style--plain-english-guide)).
-3. **Vertical-First Mermaid Diagrams (`flowchart TD`):**
+3. **Vertical-First Mermaid Diagrams (`flowchart TD`, `.md` files only):**
    - Wide horizontal diagrams (`flowchart LR` or rows with 4+ nodes side-by-side) force GitHub and Markdown viewers to shrink the entire SVG to fit the page width, making node text tiny and hard to read.
    - Always orient the primary flow **vertically (`flowchart TD`)**, keep horizontal width to **at most 3 nodes per rank** (stacking larger sets into vertical `subgraph` blocks), wrap node labels at ~35–45 characters using `<br/>`, and quote labels containing parentheses or brackets (`id["Label (Detail)"]`).
+   - Keep ` ```mermaid ` blocks strictly in `.md` files (`README.md`, `PLANS.md`, `skills/*/reference/*.md`) — never inside `.ipynb` markdown cells, where GitHub and Colab notebook viewers render Mermaid source as raw text (enforced mechanically by `check-markdown`). Use native Markdown tables or numbered stage lists inside notebooks instead.
 4. **Clean Markdown, Mermaid & Table Compilation:**
    - Every Markdown file and notebook Markdown cell must render cleanly on GitHub: balanced code fences, valid GFM table delimiter rows with matching column counts across every row, no unescaped `|` characters inside table cells, and 100% resolved relative links and `#anchors`.
 
@@ -66,6 +67,7 @@ Write for a busy human practitioner first. Clear, structured prose helps human r
    - Prefer two short, direct sentences over one clause-stacked sentence with four parentheticals.
 2. **Match detail density to the reading layer:**
    - **Landing READMEs & `workflows/README.md`:** Target **30–60 words** and **at most 3 parentheticals** per workflow table row (`check-markdown` enforces a hard ceiling of **85 visible words** per data row in `bigquery-ml/workflows/README.md` and `bigquery-ai/workflows/README.md`). Name the problem, the SQL pattern, and **1–2 headline proof numbers**; keep intermediate splits and full decimal tables inside the notebook.
+   - **Practitioner guides (`guides/*.md`):** Human-facing cross-hub reading tracks excluded from `sync_headers.py` and the PyPI wheel. They are checked automatically by `check-links` (via `sweep`) and `check-markdown` (fences, GFM tables, vertical Mermaid, zero editorial history, and zero prose exclamation marks), and must not hardcode volatile global repository counts.
    - **Lens 2 skill guides (`skills/*/reference/*.md`):** Write **2–3 crisp sentences** per pattern covering when to choose it, the critical SQL gotcha, and the headline proof. Avoid run-on sentences packed with 15+ floats.
    - **Notebook markdown cells (`.ipynb` and Lens 4 `skills/*/narrative/*.md`):** Use conversational, textbook-clear narration that explains *why* a step exists before each code cell and interprets *what the output means* right after, without re-reciting whole tables already displayed above. Every cited high-precision number must match an executed cell output (`check-notebook-claims`).
 3. **Define acronyms on first use and use plain-English names:**

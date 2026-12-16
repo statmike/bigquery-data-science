@@ -36,7 +36,7 @@ from bigquery_data_science.tooling.convert_notebook import (
 )
 from bigquery_data_science.tooling.count_parity import check_count_parity
 from bigquery_data_science.tooling.crossrefs import check_crossrefs
-from bigquery_data_science.tooling.link_policy import check_project
+from bigquery_data_science.tooling.link_policy import GUIDES_DIRNAME, check_project
 from bigquery_data_science.tooling.manifest import (
     check_all_manifests,
     source_projects,
@@ -683,6 +683,22 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
                 failed = True
             else:
                 print(f"  [OK] {proj_path.name} pinned models ({len(pin_res.pins)} checked)")
+
+    guides_path = repo_root / GUIDES_DIRNAME
+    if guides_path.is_dir():
+        guide_siblings = [*project_paths]
+        if skills_root.is_dir():
+            guide_siblings.append(skills_root)
+        guides_link_result = check_project(guides_path, guide_siblings, repo_root)
+        if not guides_link_result.ok:
+            for violation in guides_link_result.violations:
+                print(
+                    f"  VIOLATION (guides): {violation.format(guides_path)}",
+                    file=sys.stderr,
+                )
+            failed = True
+        else:
+            print(f"  [OK] guides links ({guides_link_result.scanned} files scanned)")
 
     if allow_file.is_file() and skills_root.is_dir():
         skills_allowed = load_allow_list(allow_file, skills_root, repo_root)

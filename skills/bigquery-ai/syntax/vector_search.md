@@ -75,4 +75,6 @@ Supplying a non-empty `lexical_search_columns` is what makes the search hybrid. 
 
 **BigFrames API:** `bigframes.bigquery.vector_search(base_table, column_to_search, query)` — Takes base table as string, query as DataFrame/Series. Supports `distance_type`, `top_k`, `fraction_lists_to_search`, `use_brute_force`. Also `bigframes.bigquery.create_vector_index()` for creating vector indexes.
 
+**Repo example (tested):** [`workflows/cold_start_forecasting/`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ai/workflows/cold_start_forecasting) — runs batch `VECTOR_SEARCH(..., top_k => 3, distance_type => 'COSINE')` against `18` active non-flatline mature donors (`100%` subcategory alignment) to transfer weekly seasonality and warm-start `AI.FORECAST` (`TimesFM 3.0`).
+
 ---

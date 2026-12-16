@@ -51,6 +51,8 @@ This project provides a progressive learning system: start with a quick overview
 | [Detailed Function Reference](RESOURCES.md) | Index to the deep reference — complete syntax, inputs, outputs, and limitations for every function, one page per category under [`reference/`](reference/) |
 | [Agent Skill](../skills/bigquery-ai/SKILL.md) | Packaged, use-case-organized reference for AI coding agents — see below |
 
+Looking for an ordered human reading path across both BigQuery AI and BigQuery ML? Start with the [Practitioner Guides](../guides/README.md) for curated tracks covering forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), customer growth and causal lift, tabular modeling, and production MLOps.
+
 ### Using this project with an AI coding agent
 
 This project's Agent Skill content lives centrally in [`skills/`](../skills/) at the repo root (alongside every other skill built from this repo), not inside this folder — see the [`bigquery-ai` skill](../skills/bigquery-ai/SKILL.md), a use-case-organized (generation, classification/scoring, embeddings/search, predictive AI, driver analysis, document processing, workflows), gotcha-rich distillation of `RESOURCES.md` built for coding agents, not just human readers.
@@ -77,6 +79,8 @@ Workflows compose multiple AI functions together for end-to-end scenarios. See [
 | [RAG Pipeline](workflows/rag_pipeline/) | AI.GENERATE_TABLE, AI.EMBED, VECTOR_SEARCH, AI.GENERATE | Generate a knowledge base, embed, search, answer questions |
 | [Document RAG](workflows/document_rag/) | AI.CHUNK_DOCUMENT, AI.PARSE_DOCUMENT, AI.EMBED, VECTOR_SEARCH, AI.RANK, AI.GENERATE | Chunk real PDF documents in Cloud Storage with zero DDL (`AI.CHUNK_DOCUMENT`, plus parse-once chunk-size tuning via `AI.PARSE_DOCUMENT`), embed chunks (`AI.EMBED`), retrieve + rerank (`VECTOR_SEARCH` top-10 → `AI.RANK` top-3), and answer questions with grounded context (`AI.GENERATE`) |
 | [Time Series Intelligence](workflows/time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested via `ML.METRICS`), detect anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain changes by segment (`AI.KEY_DRIVERS`), and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
+| [TimesFM Rolling-Origin Backtesting](workflows/timesfm_backtesting/) | AI.FORECAST, AI.EVALUATE, AI.AGG | Single-query multi-fold rolling-origin backtesting for `TimesFM 2.5` and covariate-aware `TimesFM 3.0` via composite `id_cols`. Audits reporting-lag embargoes, lookahead leakage, live `TimesFM-3.0` token metering, Forecast Value Added (FVA), and out-of-fold (OOF) interval calibration, reaching `6.48%` Weighted Absolute Percentage Error (`+5.69` FVA points over seasonal naive) |
+| [Cold-Start & Demand-Regime Forecasting](workflows/cold_start_forecasting/) | AI.EMBED (`embeddinggemma-300m`), VECTOR_SEARCH, AI.FORECAST (`TimesFM 3.0`) | Classifies Stock-Keeping Units via Syntetos-Boylan Average Demand Interval and Squared Coefficient of Variation, quarantines flatlines, and matches `< 14`-day launches to mature donors via `AI.EMBED` and `VECTOR_SEARCH`. Donor warm-start cuts `TimesFM 3.0` Weighted Absolute Percentage Error from `161.50%` raw 7-day to `6.15%` (`5.08%` via SQL Empirical-Bayes) |
 | [Zero-Shot Tabular Prediction](workflows/tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with TabFM 1.1 (`~1–2s`, `model` + `n_ensembles`, `80k` rows / `128` features), scored and explained — no model training |
 | [Rare-Event Fraud Detection](workflows/rare_fraud_detection/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS | Zero-training rare-event fraud scoring (`0.01%–0.025%` out-of-time rate) with `TabFM 1.1`: stratified context sampling, inline SQL Bayes prior-odds recalibration, `LOG1P` tail scaling, live `n_ensembles` token-cost sweep (`gen_ai_stats`), counterfactual reason codes, and two-stage cascade guidance |
 | [Metric Diagnostics](workflows/metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.CAUSAL_EFFECT, AI.GENERATE | Explain why a metric moved between two periods, project it forward, then narrate the drivers in plain language — and stop short of calling any of it causal. A placebo test with `AI.CAUSAL_EFFECT` at six dates where nothing happened returns a significant result at one of them, which is why the diagnostic steps stay descriptive |
@@ -210,7 +214,7 @@ Two built-in foundation models sit behind these functions: **TimesFM** for time 
 | `AI.PREDICT` | [notebook](functions/ai_predict/ai_predict.ipynb) · [sql](functions/ai_predict/ai_predict.sql) | TVF | Preview | TabFM | Zero-shot regression and classification on structured data. Pass a training table and a prediction table in one call — no training step. |
 | `AI.EVALUATE` | [notebook](functions/ai_evaluate/ai_evaluate.ipynb) · [sql](functions/ai_evaluate/ai_evaluate.sql) | TVF | GA (TabFM branch Preview) | Both | Evaluate a TimesFM forecast (MAE, MSE, RMSE, MAPE, sMAPE, MASE) **or** a TabFM prediction (regression or classification metrics). |
 
-> **Two model versions, one default — pin it.** All three TimesFM functions — `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` — default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). The default has moved before with no release note announcing it, so unpinned queries silently change — pin `model` explicitly. TimesFM 3.0 moves to token-based pricing (`$0.05/1M` input tokens, `$0.20/1M` output tokens) as early as `2026-12-01` (target enforcement date; `gen_ai_stats` already logs the endpoint placeholder). Omitting `context_window` auto-selects the smallest covering grid bucket `>=` history length on both 2.5 and 3.0 (capped at `15,360` / `2,048`), so pass an explicit `context_window` when capping a longer history (`historical_points > context_window`).
+> **Two model versions, one default — pin it.** All three TimesFM functions — `AI.FORECAST`, `AI.EVALUATE` and `AI.DETECT_ANOMALIES` — default to **TimesFM 2.5** and accept `model => 'TimesFM 3.0'` (Preview). The default has moved before with no release note announcing it, so unpinned queries silently change — pin `model` explicitly. **TimesFM 3.0 token-based pricing is active** (`$0.05/1M` input tokens, `$0.20/1M` output tokens), logged live in `gen_ai_stats` under `endpoint = 'TimesFM-3.0'`. Omitting `context_window` auto-selects the smallest covering grid bucket `>=` history length on both 2.5 and 3.0 (capped at `15,360` / `2,048`), so pass an explicit `context_window` when capping a longer history (`historical_points > context_window`).
 >
 > **Pinning is not the same as reproducibility.** `AI.EVALUATE` and `AI.DETECT_ANOMALIES` still return a different answer on a minority of runs with `model` *and* `context_window` pinned and the query cache off — 2 of 16 runs in the measured case, a ~32% swing in the reported error metric. `AI.FORECAST` is steadier but not immune (1 of 10 pinned TimesFM 2.5 runs differed in the third significant figure). Materialize these results once and read the stored table rather than re-running the function. Details in [Predictive AI](reference/predictive-ai.md).
 
@@ -337,7 +341,7 @@ bigquery-ai/
 │   ├── ml_annotate_image/
 │   ├── ml_transcribe/
 │   └── ... (+ legacy/variant functions)
-└── workflows/               ◄ End-to-end composed workflows (17 workflows)
+└── workflows/               ◄ End-to-end composed workflows (19 workflows)
     ├── enterprise_search_rerank/
     ├── data_enrichment/
     ├── document_rag/
@@ -349,6 +353,8 @@ bigquery-ai/
     ├── tabular_prediction/
     ├── rare_fraud_detection/
     ├── time_series_intelligence/
+    ├── timesfm_backtesting/
+    ├── cold_start_forecasting/
     ├── document_intelligence/
     ├── claims_adjustment/
     ├── content_moderation/

@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.14.1"
+EXPECTED_VERSION = "0.15.0"
 SKILL_NAMES: tuple[str, ...] = (
     "bigquery-data-science",
     "bigquery-ml",
@@ -240,7 +240,7 @@ def test_all_notebooks_have_unified_kernelspec_and_clean_links() -> None:
     notebooks = sorted((REPO_ROOT / "bigquery-ml").rglob("*.ipynb")) + sorted(
         (REPO_ROOT / "bigquery-ai").rglob("*.ipynb")
     )
-    assert len(notebooks) == 120
+    assert len(notebooks) == 124
     leak_proj_num_re = re.compile(r"projects/[1-9]\d{10,12}/")
     v0110_executed = (
         "bigquery-ai/functions/ai_chunk_document/ai_chunk_document.ipynb",
@@ -261,6 +261,10 @@ def test_all_notebooks_have_unified_kernelspec_and_clean_links() -> None:
         "bigquery-ml/workflows/teacher_student_distillation/teacher_student_distillation.ipynb",
         "bigquery-ml/workflows/mlops_monitoring_finops/mlops_monitoring_finops.ipynb",
         "bigquery-ml/workflows/unstructured_feature_store/unstructured_feature_store.ipynb",
+        "bigquery-ai/workflows/timesfm_backtesting/timesfm_backtesting.ipynb",
+        "bigquery-ml/workflows/arima_backtesting/arima_backtesting.ipynb",
+        "bigquery-ai/workflows/cold_start_forecasting/cold_start_forecasting.ipynb",
+        "bigquery-ml/workflows/temporal_and_share_forecasting/temporal_and_share_forecasting.ipynb",
         "bigquery-ai/overview.ipynb",
     )
     for rel_nb in v0110_executed:

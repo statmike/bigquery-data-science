@@ -22,7 +22,11 @@ from bigquery_data_science.tooling.count_parity import (
     read_png_dimensions,
 )
 from bigquery_data_science.tooling.crossrefs import check_crossrefs
-from bigquery_data_science.tooling.link_policy import check_project
+from bigquery_data_science.tooling.link_policy import (
+    README_ALLOWED_PREFIX,
+    README_ALLOWED_PREFIXES,
+    check_project,
+)
 from bigquery_data_science.tooling.manifest import (
     build_manifest,
     check_all_manifests,
@@ -217,8 +221,8 @@ def test_convert_notebook_and_narrative_drift_detection(tmp_path: Path) -> None:
         shutil.copytree(SKILLS_ROOT, staged_skills)
         sync_all_narratives(staged_skills, REPO_ROOT)
         results = check_all_narratives(staged_skills, REPO_ROOT)
-    assert results["bigquery-ml"].checked == 67
-    assert results["bigquery-ai"].checked == 49
+    assert results["bigquery-ml"].checked == 69
+    assert results["bigquery-ai"].checked == 51
     assert results["bigquery-ml"].ok
     assert results["bigquery-ai"].ok
     assert not (SKILLS_ROOT / "bigquery-ai" / "narrative" / "overview.md").exists()
@@ -283,6 +287,79 @@ def test_link_policy_passes_on_domains_and_rejects_broken_anchor_or_escape(
     assert not bad_res.ok
     kinds = {v.kind for v in bad_res.violations}
     assert "anchor" in kinds and "link" in kinds
+
+
+def test_link_policy_supports_guides_and_rejects_broken_targets_or_anchors(
+    tmp_path: Path,
+) -> None:
+    assert README_ALLOWED_PREFIX == "skills"
+    assert README_ALLOWED_PREFIXES == ("skills", "guides")
+
+    repo = tmp_path / "repo"
+    (tmp_path / "outside.md").write_text("# Outside\n", encoding="utf-8")
+    (repo / "bigquery-ml" / "workflows").mkdir(parents=True)
+    (repo / "bigquery-ai" / "workflows").mkdir(parents=True)
+    (repo / "skills" / "bigquery-ml").mkdir(parents=True)
+    (repo / "guides").mkdir(parents=True)
+
+    (repo / "README.md").write_text("# Repository Home\n\n## Overview\n", encoding="utf-8")
+    (repo / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+    (repo / "skills" / "bigquery-ml" / "SKILL.md").write_text("# BigQuery ML\n", encoding="utf-8")
+    (repo / "bigquery-ai" / "workflows" / "demo.md").write_text(
+        "# Demo Workflow\n\n## Results\n",
+        encoding="utf-8",
+    )
+    (repo / "guides" / "README.md").write_text(
+        "# Practitioner Guides\n\n[Home](../README.md)\n",
+        encoding="utf-8",
+    )
+    (repo / "bigquery-ml" / "README.md").write_text(
+        "# BigQuery ML\n\n"
+        "See [Practitioner Guides](../guides/README.md) and "
+        "[Skill](../skills/bigquery-ml/SKILL.md).\n",
+        encoding="utf-8",
+    )
+    (repo / "bigquery-ml" / "workflows" / "README.md").write_text(
+        "# BigQuery ML Workflows\n\nSee [Practitioner Guides](../../guides/README.md).\n",
+        encoding="utf-8",
+    )
+
+    ml_result = check_project(repo / "bigquery-ml", [repo / "bigquery-ai"], repo)
+    assert ml_result.ok, [
+        violation.format(repo / "bigquery-ml") for violation in ml_result.violations
+    ]
+
+    forecasting_guide = repo / "guides" / "forecasting.md"
+    valid_guide_text = (
+        "[All Guides](README.md) · [Repository Home](../README.md#overview)\n\n"
+        "- [BigQuery ML](../bigquery-ml/README.md)\n"
+        "- [Demo Workflow](../bigquery-ai/workflows/demo.md#results)\n"
+        "- [ML Skill](../skills/bigquery-ml/SKILL.md)\n"
+    )
+    forecasting_guide.write_text(valid_guide_text, encoding="utf-8")
+
+    guide_siblings = [repo / "bigquery-ml", repo / "bigquery-ai", repo / "skills"]
+    guides_result = check_project(repo / "guides", guide_siblings, repo)
+    assert guides_result.ok, [
+        violation.format(repo / "guides") for violation in guides_result.violations
+    ]
+    assert guides_result.scanned == 2
+
+    forecasting_guide.write_text(
+        valid_guide_text
+        + "- [Broken Target](../bigquery-ai/workflows/missing.md)\n"
+        + "- [Broken Anchor](../README.md#missing-section)\n"
+        + "- [Outside Escape](../../outside.md)\n"
+        + "- [Disallowed Internal](../pyproject.toml)\n",
+        encoding="utf-8",
+    )
+    bad_guides_result = check_project(repo / "guides", guide_siblings, repo)
+    assert not bad_guides_result.ok
+    reasons = {violation.reason for violation in bad_guides_result.violations}
+    assert "link target does not exist" in reasons
+    assert "no heading matches this anchor" in reasons
+    assert "points outside the repository" in reasons
+    assert "points elsewhere in the repository" in reasons
 
 
 def test_reference_structure_passes_and_rejects_orphan_page(
@@ -1805,3 +1882,62 @@ def test_markdown_prose_style_guardrails_reject_leaks_exclamations_and_bloated_r
             for iss in row_issues
         ), f"Expected row-budget finding for {domain}, got {row_issues}"
     assert main(["check-markdown", "--repo-root", str(row_repo)]) == 1
+
+    # Guardrail D: Disallow fenced ```mermaid blocks inside .ipynb markdown cells
+    # (GitHub's .ipynb previewer dumps raw Mermaid text and widens the viewport),
+    # while still allowing valid vertical flowchart TD Mermaid in .md files.
+    mermaid_repo = tmp_path / "mermaid_repo"
+    _write_clean_prose_fixture_repo(mermaid_repo)
+    (mermaid_repo / "README.md").write_text(
+        "# Clean Repo\n\n"
+        "Plain English overview.\n\n"
+        "```mermaid\n"
+        "flowchart TD\n"
+        "    A[Start] --> B[End]\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    assert check_markdown_files(mermaid_repo) == []
+
+    mermaid_nb = mermaid_repo / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    mermaid_nb_data = json.loads(mermaid_nb.read_text(encoding="utf-8"))
+    mermaid_nb_data["cells"][0]["source"].extend(
+        [
+            "\n",
+            "```mermaid\n",
+            "flowchart TD\n",
+            "    A[Start] --> B[End]\n",
+            "```\n",
+        ]
+    )
+    mermaid_nb.write_text(json.dumps(mermaid_nb_data), encoding="utf-8")
+
+    mermaid_issues = check_markdown_files(mermaid_repo)
+    assert any(
+        iss.startswith("bigquery-ml/workflows/demo/demo.ipynb#cell-0:")
+        and "mermaid" in iss.lower()
+        and ".ipynb" in iss
+        for iss in mermaid_issues
+    ), f"Expected .ipynb mermaid finding, got {mermaid_issues}"
+    assert main(["check-markdown", "--repo-root", str(mermaid_repo)]) == 1
+
+
+def test_markdown_check_enforces_zero_exclamations_in_guides(tmp_path: Path) -> None:
+    guides_dir = tmp_path / "guides"
+    guides_dir.mkdir(parents=True)
+    guide_path = guides_dir / "demo.md"
+    guide_path.write_text(
+        "# Demo Guide\n\nCalm practitioner prose with `x != y` inline code.\n",
+        encoding="utf-8",
+    )
+    assert check_markdown_files(tmp_path) == []
+
+    guide_path.write_text(
+        "# Demo Guide\n\nExciting forecasting breakthrough!\n",
+        encoding="utf-8",
+    )
+    issues = check_markdown_files(tmp_path)
+    assert any(
+        issue.startswith("guides/demo.md:") and "exclamation mark" in issue for issue in issues
+    ), f"Expected exclamation finding for guides/demo.md, got {issues}"
+    assert main(["check-markdown", "--repo-root", str(tmp_path)]) == 1

@@ -17,29 +17,6 @@ An end-to-end multimodal Property & Casualty (P&C) insurance claims triage and a
 - **Line-of-business schema specialization**: Auto claims extract vehicle-specific fields (`affected_component`, `drivable_status`, `structural_or_safety_risk`, `recommended_repair_method`), whereas Roof claims extract property-specific fields (`roof_material`, `deck_or_underlayment_exposed`, `active_water_intrusion_risk`, `emergency_tarp_required`, `recommended_repair_scope`).
 - **Validating multi-stage AI decisions against ground truth**: Joining Step 1, Step 2, and Step 3 outputs against `data/claims/manifest.json` verifies `24/24` (`100%`) quality gating, classification, sub-classification, and queue routing accuracy.
 
-```mermaid
-flowchart TD
-    A["GCS Claim Photos<br/>24 JPEGs (claim_001..024)"] --> B["BigQuery Object Table<br/>workflow_claims_photos"]
-    B --> C["Step 1: Image Quality Gate<br/>AI.SCORE (1-10) + AI.IF (Inspectable)"]
-    C -->|"Fail (4 Low-Quality Photos)"| D["Claimant Re-Upload Queue<br/>AI.GENERATE Retake Guidance"]
-    C -->|"Pass (20 Inspectable Photos)"| E["Step 2: Primary Classification<br/>AI.CLASSIFY (auto, roof, unclassified)"]
-    E -->|"unclassified (2 Photos)"| F["Human Specialist Review Queue<br/>AI.GENERATE Escalation Brief"]
-    E -->|"auto (9) / roof (9)"| G["Step 3: Conditional Sub-Classification<br/>AI.CLASSIFY per Line of Business"]
-    G -->|"other_unclear (2 Photos)"| F
-    G -->|"Classified Subtypes (16 Photos)"| H["Step 4: Type+Subtype Schema Grading<br/>AI.GENERATE (schema) + AI.SCORE (Severity)"]
-    H --> I["Step 5: Adjuster Dispatch Rollup<br/>AI.AGG (output_schema) by Cohort"]
-
-    style A fill:#f3f4f6,stroke:#9ca3af,color:#111827
-    style B fill:#e8f0fe,stroke:#4285f4,color:#1a73e8
-    style C fill:#e8f0fe,stroke:#4285f4,color:#1a73e8
-    style D fill:#fce8e6,stroke:#ea4335,color:#c5221f
-    style E fill:#e6f4ea,stroke:#34a853,color:#137333
-    style F fill:#fef7e0,stroke:#fbbc04,color:#b06000
-    style G fill:#e6f4ea,stroke:#34a853,color:#137333
-    style H fill:#f3e8fd,stroke:#9334e6,color:#7627bb
-    style I fill:#f3e8fd,stroke:#9334e6,color:#7627bb
-```
-
 | Stage | BigQuery AI Function(s) | Operational Role | Cohort Count |
 |---|---|---|---|
 | **Step 1 — Intake Quality Gate** | `AI.SCORE` + `AI.IF` + `AI.GENERATE` | Score photo clarity (`1–10`) and verify an inspectable asset is visible; divert defective uploads to the **Claimant Re-Upload Queue** with automated retake instructions | `24` evaluated $\to$ `4` stopped (`20` pass) |

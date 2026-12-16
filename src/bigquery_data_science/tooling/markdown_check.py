@@ -35,6 +35,7 @@ _EDITORIAL_HISTORY_PHRASE_RE = re.compile(
 )
 
 # Guardrail B: Prose exclamation marks in scoped reader-facing docs and workflow notebooks.
+_GUIDES_DIRNAME = "guides"
 _EXCLAMATION_SCOPED_FILES: frozenset[str] = frozenset(
     {
         "README.md",
@@ -90,6 +91,8 @@ def _should_check_exclamations(rel_path: str) -> bool:
     if norm in _EXCLAMATION_SCOPED_FILES:
         return True
     parts = PurePosixPath(norm).parts
+    if len(parts) >= 2 and parts[0] == _GUIDES_DIRNAME and parts[-1].endswith(".md"):
+        return True
     if len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
         return True
     if (
@@ -233,6 +236,7 @@ def check_markdown_text(
     check_editorial_history: bool = False,
     check_exclamations: bool = False,
     max_table_row_words: int | None = None,
+    disallow_mermaid: bool = False,
 ) -> list[str]:
     """Check `text` for fences, GFM tables, Mermaid layout, and optional prose style guardrails."""
     issues: list[str] = []
@@ -267,13 +271,21 @@ def check_markdown_text(
                 continue
             if marker[0] == fence_char and len(marker) >= fence_len and not rest:
                 if fence_lang == "mermaid":
-                    issues.extend(
-                        _check_mermaid_block(
-                            fence_lines,
-                            label,
-                            fence_start_line + 1,
+                    if disallow_mermaid:
+                        issues.append(
+                            f"{label}:{fence_start_line}: 'mermaid' fenced block inside .ipynb "
+                            "markdown cell (GitHub and Colab notebook viewers render Mermaid as "
+                            "raw text; use native Markdown tables/lists in notebooks and keep "
+                            "Mermaid diagrams in .md files)"
                         )
-                    )
+                    else:
+                        issues.extend(
+                            _check_mermaid_block(
+                                fence_lines,
+                                label,
+                                fence_start_line + 1,
+                            )
+                        )
                 in_fence = False
                 fence_char = ""
                 fence_len = 0
@@ -414,6 +426,7 @@ def check_markdown_files(repo_root: Path) -> list[str]:
                     f"{rel_nb}#cell-{cell_idx}",
                     check_editorial_history=check_editorial,
                     check_exclamations=check_bangs,
+                    disallow_mermaid=True,
                 )
             )
 

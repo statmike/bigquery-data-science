@@ -1,4 +1,4 @@
-"""Enforce the outward-link policy on a source project (`bigquery-ml`, `bigquery-ai`)."""
+"""Enforce outward-link policy on domain projects and practitioner guides."""
 
 from __future__ import annotations
 
@@ -28,7 +28,10 @@ _PATH_SUFFIXES: frozenset[str] = frozenset(
 )
 
 EXEMPT_ANY_TARGET: frozenset[str] = frozenset({"PLANS.md"})
+GUIDES_DIRNAME = "guides"
+ROOT_README_FILENAME = "README.md"
 README_ALLOWED_PREFIX = "skills"
+README_ALLOWED_PREFIXES: tuple[str, ...] = (README_ALLOWED_PREFIX, GUIDES_DIRNAME)
 
 
 @dataclass
@@ -111,16 +114,18 @@ def _classify(
     for sibling in sibling_roots:
         if resolved.is_relative_to(sibling):
             return ""
+    if project_root == repo_root / GUIDES_DIRNAME and resolved == repo_root / ROOT_README_FILENAME:
+        return ""
     if not resolved.is_relative_to(repo_root):
         return "points outside the repository"
     return "points elsewhere in the repository"
 
 
 def _is_readme_allowed(resolved: Path, repo_root: Path) -> bool:
-    """Return True when a README link/mention points to `skills/` or root `README.md`."""
-    return resolved.is_relative_to(repo_root / README_ALLOWED_PREFIX) or resolved == (
-        repo_root / "README.md"
-    )
+    """Return True if target is in allowed README prefixes or root README."""
+    if resolved == repo_root / ROOT_README_FILENAME:
+        return True
+    return any(resolved.is_relative_to(repo_root / prefix) for prefix in README_ALLOWED_PREFIXES)
 
 
 def check_project(
@@ -141,7 +146,7 @@ def check_project(
             continue
         policy_exempt = path.name in EXEMPT_ANY_TARGET
         result.scanned += 1
-        is_readme = path.name == "README.md"
+        is_readme = path.name == ROOT_README_FILENAME
 
         for cell, text in _sources(path):
             for match in _LINK_RE.finditer(text):

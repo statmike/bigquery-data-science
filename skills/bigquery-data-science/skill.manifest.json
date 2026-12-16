@@ -1,10 +1,10 @@
 {
   "name": "bigquery-data-science",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "source_project": null,
   "narrative_sources": {},
-  "generated_date": "2026-12-08",
-  "source_commit": "0ff533b",
+  "generated_date": "2026-12-16",
+  "source_commit": "07d665c",
   "reference_files": [
     "cross-skill-playbooks.md",
     "namespace-matrix.md"

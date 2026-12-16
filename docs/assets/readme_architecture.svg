@@ -17,15 +17,15 @@
 
   <!-- BQML -->
   <rect x="64" y="34" width="364" height="76" rx="4" fill="#E8F0FE" stroke="#4285F4" stroke-width="2"/>
-  <text x="246" y="54" text-anchor="middle" font-size="13" fill="#174EA6"><tspan font-weight="700">bigquery-ml/</tspan> (67 Notebooks · 58 SQL)</text>
+  <text x="246" y="54" text-anchor="middle" font-size="13" fill="#174EA6"><tspan font-weight="700">bigquery-ml/</tspan> (69 Notebooks · 58 SQL)</text>
   <text x="246" y="73" text-anchor="middle" font-size="12" fill="#174EA6">23 CREATE MODEL · 12 ML.* Families</text>
-  <text x="246" y="92" text-anchor="middle" font-size="12" fill="#174EA6">23 Applied Workflows · 9 MLOps Pipelines</text>
+  <text x="246" y="92" text-anchor="middle" font-size="12" fill="#174EA6">25 Applied Workflows · 9 MLOps Pipelines</text>
 
   <!-- BQAI -->
   <rect x="458" y="34" width="364" height="76" rx="4" fill="#E8F0FE" stroke="#4285F4" stroke-width="2"/>
-  <text x="640" y="54" text-anchor="middle" font-size="13" fill="#174EA6"><tspan font-weight="700">bigquery-ai/</tspan> (49 Notebooks · 32 SQL)</text>
+  <text x="640" y="54" text-anchor="middle" font-size="13" fill="#174EA6"><tspan font-weight="700">bigquery-ai/</tspan> (51 Notebooks · 32 SQL)</text>
   <text x="640" y="73" text-anchor="middle" font-size="12" fill="#174EA6">32 AI.* &amp; Cloud AI SQL Functions</text>
-  <text x="640" y="92" text-anchor="middle" font-size="12" fill="#174EA6">17 Multi-Function Workflows</text>
+  <text x="640" y="92" text-anchor="middle" font-size="12" fill="#174EA6">19 Multi-Function Workflows</text>
 
   <!-- REFS -->
   <rect x="852" y="34" width="364" height="76" rx="4" fill="#FEF7E0" stroke="#F9AB00" stroke-width="2"/>
@@ -48,7 +48,7 @@
   <rect x="330" y="170" width="620" height="68" rx="4" fill="#FCE8E6" stroke="#EA4335" stroke-width="2"/>
   <text x="640" y="190" text-anchor="middle" font-size="13" fill="#A50E0E"><tspan font-weight="700">bigquery-data-science</tspan> (Umbrella Router)</text>
   <text x="640" y="208" text-anchor="middle" font-size="12" fill="#A50E0E">ML.* vs AI.* Matrix · 10 Head-to-Head Comparisons</text>
-  <text x="640" y="226" text-anchor="middle" font-size="12" fill="#A50E0E">6 Multi-Skill Playbooks · 7-Stage Lifecycle Navigator</text>
+  <text x="640" y="226" text-anchor="middle" font-size="12" fill="#A50E0E">7 Multi-Skill Playbooks · 7-Stage Lifecycle Navigator</text>
 
   <!-- 3 Curved Arrows from ROUTER to S_ML, S_AI, S_OPS -->
   <path d="M 450 238 C 350 250, 246 254, 246 268" stroke="#4A4E54" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
@@ -96,7 +96,7 @@
   <rect x="458" y="408" width="364" height="76" rx="4" fill="#E6F4EA" stroke="#34A853" stroke-width="2"/>
   <text x="640" y="428" text-anchor="middle" font-size="13" font-weight="700" fill="#0D652D">Lens 3 &amp; Lens 4 — Write &amp; Build</text>
   <text x="640" y="447" text-anchor="middle" font-size="12" fill="#0D652D">140 Surgical Syntax Cards (&lt; 25 KB)</text>
-  <text x="640" y="466" text-anchor="middle" font-size="12" fill="#0D652D">116 Worked Walkthroughs (~20 KB)</text>
+  <text x="640" y="466" text-anchor="middle" font-size="12" fill="#0D652D">120 Worked Walkthroughs (~20 KB)</text>
 
   <line x1="822" y1="446" x2="848" y2="446" stroke="#4A4E54" stroke-width="1.6" marker-end="url(#arrow)"/>
 

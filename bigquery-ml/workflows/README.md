@@ -42,6 +42,8 @@ Workflows are the applied end-to-end content of this project. Each one is a sing
 
 Work through [the individual model notebooks](../models/) and [model-free function notebooks](../functions/) first. A workflow assumes you already know how each model type or `ML.*` function behaves on its own; its job is to show how they compose together, where the real statistical and SQL traps sit, and what the trade-offs look like on live data.
 
+Prefer an ordered reading track that combines both BigQuery ML and BigQuery AI workflows by business problem? Browse the [Practitioner Guides](../../guides/README.md) for step-by-step paths across forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), causal lift, tabular modeling, and MLOps.
+
 **Parent:** [BigQuery ML](../) · [Detailed Reference](../RESOURCES.md) · [Interactive Overview](../overview.ipynb) · [Pipelines (Orchestration)](../README.md#pipelines)
 
 ---
@@ -77,8 +79,10 @@ Work through [the individual model notebooks](../models/) and [model-free functi
 |----------|-------------------------|---------------|
 | [Regression-Based Forecasting](regression_based_forecasting/) | `LINEAR_REG`, `BOOSTED_TREE_REGRESSOR` · `ML.EVALUATE`, `ML.PREDICT` | Demand forecasting via calendar, lag, and direct multi-step (`LEAD`) features on Citi Bike ridership, comparing leaked, truncated, recursive, and direct horizons against `ARIMA_PLUS` |
 | [Hierarchical Forecasting](hierarchical_forecasting/) | `ARIMA_PLUS` · `ML.FORECAST`, `ML.EVALUATE` | Built-in bottom-up reconciliation (`hierarchical_time_series_cols`) vs. custom top-down forecast-proportion disaggregation across a 4-level `State → County → City → Store` retail hierarchy |
+| [ARIMA Rolling-Origin Backtesting](arima_backtesting/) | `ARIMA_PLUS`, `ARIMA_PLUS_XREG` · `ML.FORECAST`, `ML.EXPLAIN_FORECAST`, `ML.METRICS` | Multi-fold rolling-origin backtesting across 8 stores and 4 origins with reporting-lag embargoes, composite-ID training (`4.19x` faster, zero leakage), and overlapping US holiday diagnostics. `ARIMA_PLUS_XREG` reaches `7.48%` Weighted Absolute Percentage Error (`+4.69` Forecast Value Added points), and scale-aware out-of-fold calibration cuts holdout Winkler score `14.2%` |
+| [Temporal Reconciliation, Weather Regressors & Market-Share Forecasting](temporal_and_share_forecasting/) | `ARIMA_PLUS`, `ARIMA_PLUS_XREG` · `ML.FORECAST`, `ML.ARIMA_COEFFICIENTS`, `ML.METRICS` | Pure-SQL weather, Fourier, and holiday-ramp regressors cut `ARIMA_PLUS_XREG` Weighted Absolute Percentage Error from `7.66%` to `1.66%`; Temporal Hierarchies for Forecasting (`THieF`) reconciles daily, weekly, and 4-week cadences (`3.64e-11` parity); and Centered Log-Ratio (`CLR`) softmax holds shares at `100.000%` with `0` negative days |
 
-> **Cross-domain zero-shot forecasting:** See [`Time Series Intelligence`](../../bigquery-ai/workflows/time_series_intelligence/) in `bigquery-ai` for `TimesFM 2.5` and covariate-aware `TimesFM 3.0` forecasting, single-table anomaly detection with `STDDEV_POP` flatline quarantine, `AI.KEY_DRIVERS`, and typed `AI.AGG` executive briefs.
+> **Cross-domain zero-shot & cold-start forecasting:** See [`Time Series Intelligence`](../../bigquery-ai/workflows/time_series_intelligence/), [`TimesFM Rolling-Origin Backtesting`](../../bigquery-ai/workflows/timesfm_backtesting/), and [`Cold-Start & Demand-Regime Forecasting`](../../bigquery-ai/workflows/cold_start_forecasting/) in `bigquery-ai` for `TimesFM 2.5` and covariate-aware `TimesFM 3.0` forecasting, single-query multi-fold backtesting on the identical 8-store panel, Syntetos-Boylan demand-regime pre-flight routing, and semantic donor warm-start for `< 14`-day launches.
 
 ### Causal inference and uplift
 

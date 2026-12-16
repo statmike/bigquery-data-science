@@ -18,7 +18,7 @@
 - `AI.GENERATE` is a **scalar** function — returns one result per input row
 - `AI.AGG` automatically batches large datasets; `AI.GENERATE` requires manual batching
 
-**Featured in:** `workflows/content_analysis` (Content Analysis Pipeline) | `workflows/content_moderation` (Content Moderation) | `workflows/document_intelligence` (Document Intelligence) | `workflows/log_analysis` (Log Analysis) | `workflows/claims_adjustment` (Insurance Claims Adjustment) | `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
+**Featured in:** `workflows/content_analysis` (Content Analysis Pipeline) | `workflows/content_moderation` (Content Moderation) | `workflows/document_intelligence` (Document Intelligence) | `workflows/log_analysis` (Log Analysis) | `workflows/claims_adjustment` (Insurance Claims Adjustment) | `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting) | `workflows/enterprise_search_rerank` (Enterprise Search & Rerank)
 
 **Cross-domain workflow:** `bigquery-ml/workflows/mlops_monitoring_finops` (Model-Free Production Monitoring & FinOps) — feeds structured `ML.VALIDATE_DATA_DRIFT` and `ML.METRICS` evidence rows into typed `AI.AGG` (`output_schema`) for grounded incident triage and `gen_ai_stats` cost comparison.
 

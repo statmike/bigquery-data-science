@@ -42,6 +42,8 @@ Workflows are the graduation content of this project. Each one is a single runna
 
 Work through [the individual function notebooks](../functions/) first. A workflow assumes you already know what each function does on its own; its job is to show how they fit together and where the seams are.
 
+Prefer an ordered reading track that combines both BigQuery AI and BigQuery ML workflows by business problem? Browse the [Practitioner Guides](../../guides/README.md) for step-by-step paths across forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), causal lift, tabular modeling, and MLOps.
+
 **Parent:** [BigQuery AI Functions](../) · [Detailed Function Reference](../RESOURCES.md) · [Interactive Overview](../overview.ipynb)
 
 ---
@@ -64,11 +66,13 @@ Work through [the individual function notebooks](../functions/) first. A workflo
 | Workflow | Functions Used | What It Shows |
 |----------|---------------|---------------|
 | [Time Series Intelligence](time_series_intelligence/) | AI.FORECAST, AI.DETECT_ANOMALIES, AI.EVALUATE, AI.KEY_DRIVERS, AI.AGG | Forecast (`TimesFM 2.5` & covariate-aware `TimesFM 3.0` backtested with `ML.METRICS`), flag anomalies (two-table + single-table + `STDDEV_POP` flatline quarantine), explain shifts by segment, and compile a typed executive brief (`AI.AGG` `NOT NULL OPTIONS` on `gemini-4-neon` + `gen_ai_stats` audit) |
+| [TimesFM Rolling-Origin Backtesting](timesfm_backtesting/) | AI.FORECAST, AI.EVALUATE, AI.AGG | Single-query multi-fold rolling-origin backtesting for `TimesFM 2.5` and `TimesFM 3.0` via composite `id_cols`. Audits reporting-lag embargoes, lookahead leakage, live `TimesFM-3.0` token metering, Forecast Value Added (FVA), and out-of-fold interval calibration, reaching `6.48%` Weighted Absolute Percentage Error (`+5.69` FVA points over seasonal naive) |
+| [Cold-Start & Demand-Regime Forecasting](cold_start_forecasting/) | AI.EMBED (`embeddinggemma-300m`), VECTOR_SEARCH, AI.FORECAST (`TimesFM 3.0`) | Classifies Stock-Keeping Units with Syntetos-Boylan Average Demand Interval and Squared Coefficient of Variation, quarantines flatlines, and warm-starts `< 14`-day launches via semantic donor matching. Cuts `TimesFM 3.0` Weighted Absolute Percentage Error from `161.50%` raw 7-day to `6.15%` (`5.08%` via SQL Empirical-Bayes) |
 | [Zero-Shot Tabular Prediction](tabular_prediction/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS, AI.GENERATE | Zero-shot regression and classification with pinned `TabFM 1.1` (`80k` rows, `128` features, `n_ensembles => 1` vs. `4` latency and token cost), benchmarked head-to-head against `LINEAR_REG` and `BOOSTED_TREE_REGRESSOR` on identical `FARM_FINGERPRINT` splits (`MAE 241.5 g` vs. `243.2 g` and `264.4 g`), explained, and summarized |
 | [Rare-Event Fraud Detection](rare_fraud_detection/) | AI.PREDICT, AI.EVALUATE, AI.KEY_DRIVERS | Zero-training fraud detection under extreme class imbalance (`0.01%–0.025%` out-of-time rate) with `TabFM 1.1`: pairs stratified context sampling with inline SQL Bayes prior-odds recalibration, `LOG1P` tail scaling, a live `n_ensembles` token-cost sweep in `gen_ai_stats`, counterfactual reason codes, and two-stage cascade guidance |
 | [Metric Diagnostics](metric_diagnostics/) | AI.KEY_DRIVERS, AI.PREDICT, AI.GENERATE | Why a metric moved between two periods, where it projects next, and a plain-language narration of both |
 
-> **Cross-domain cascade:** See [`Two-Stage Rare-Event Fraud Cascade`](../../bigquery-ml/workflows/two_stage_fraud_cascade/) in `bigquery-ml` for a live hybrid architecture pairing a fast `BOOSTED_TREE_CLASSIFIER` Stage-1 filter with `AI.PREDICT` (`TabFM 1.1`) grey-zone re-ranking, reaching `0.7899` Precision-Recall AUC (`PR-AUC`) at `25.6x` lower live token spend.
+> **Cross-domain cascades & classical forecasting:** See [`Two-Stage Rare-Event Fraud Cascade`](../../bigquery-ml/workflows/two_stage_fraud_cascade/) in `bigquery-ml` for pairing a fast `BOOSTED_TREE_CLASSIFIER` Stage-1 filter with `AI.PREDICT` (`TabFM 1.1`) grey-zone re-ranking (`0.7899` Precision-Recall AUC at `25.6x` lower live token spend), [`ARIMA Rolling-Origin Backtesting`](../../bigquery-ml/workflows/arima_backtesting/) for the trainable `ARIMA_PLUS` / `ARIMA_PLUS_XREG` rolling-origin counterpart on the identical 8-store retail demand panel, and [`Temporal Reconciliation, Weather Regressors & Market-Share Forecasting`](../../bigquery-ml/workflows/temporal_and_share_forecasting/) for pure-SQL weather/holiday regressors, Temporal Hierarchies for Forecasting (`THieF`), and Centered Log-Ratio (`CLR`) market-share closure.
 
 ### Classification, scoring, and summarization
 

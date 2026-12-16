@@ -66,9 +66,9 @@ def test_get_skills_dir_and_list_bundled_skills() -> None:
     }
     assert by_name["bigquery-data-science"]["reference_count"] == 2
     assert by_name["bigquery-ml"]["syntax_count"] == 93
-    assert by_name["bigquery-ml"]["narrative_count"] == 67
+    assert by_name["bigquery-ml"]["narrative_count"] == 69
     assert by_name["bigquery-ai"]["syntax_count"] == 47
-    assert by_name["bigquery-ai"]["narrative_count"] == 49
+    assert by_name["bigquery-ai"]["narrative_count"] == 51
     assert not (get_skills_dir() / "bigquery-ai" / "narrative" / "overview.md").exists()
     assert by_name["bigquery-mlops"]["reference_count"] == 5
     assert by_name["bigquery-mlops"]["syntax_count"] == 0
@@ -2376,3 +2376,594 @@ def test_live_unstructured_feature_store_walkthrough_and_search() -> None:
         hit.file_path == "bigquery-ml/narrative/unstructured_feature_store.md"
         for hit in search_hits
     )
+
+
+def test_review_sql_forecasting_guardrails() -> None:
+    clean_queries = (
+        (
+            "SELECT * FROM AI.FORECAST("
+            "TABLE sales, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5') WHERE ai_forecast_status = ''"
+        ),
+        (
+            "SELECT * FROM AI.FORECAST("
+            "TABLE sales, target_cols => ['daily_units'], timestamp_col => 'date', "
+            "past_covariate_cols => ['foot_traffic'], future_covariate_cols => ['promo_flag'], "
+            "model => 'TimesFM 3.0') WHERE ai_forecast_status != ''"
+        ),
+        (
+            "SELECT * FROM AI.DETECT_ANOMALIES("
+            "TABLE hist, TABLE target, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5') WHERE ai_detect_anomalies_status IS NULL"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5') WHERE ai_evaluate_status IS NULL"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 3.0') WHERE COALESCE(ai_evaluate_status, '') = ''"
+        ),
+        (
+            "-- WHERE ai_evaluate_status = ''\n"
+            "SELECT 'ai_detect_anomalies_status <> \"\"' AS note, * "
+            "FROM AI.DETECT_ANOMALIES("
+            "TABLE hist, TABLE target, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5') WHERE ai_detect_anomalies_status IS NOT NULL"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "(SELECT date, daily_units FROM AI.FORECAST("
+            "TABLE sales, target_cols => ['daily_units'], timestamp_col => 'date', "
+            "model => 'TimesFM 3.0')), "
+            "TABLE actuals, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5')"
+        ),
+    )
+    for query_text in clean_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True, f"Unexpected error for {query_text}: {review_result}"
+        assert review_result.findings == [], (
+            f"Unexpected findings for {query_text}: {review_result}"
+        )
+
+    # 1. TIMESFM_UNPINNED_MODEL (INFO) across AI.FORECAST, AI.DETECT_ANOMALIES, forecast AI.EVALUATE
+    unpinned_timesfm_queries = (
+        (
+            "SELECT * FROM AI.FORECAST("
+            "TABLE sales, data_col => 'daily_units', timestamp_col => 'date')"
+        ),
+        (
+            "SELECT * FROM AI.DETECT_ANOMALIES("
+            "TABLE hist, TABLE target, data_col => 'daily_units', timestamp_col => 'date')"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, data_col => 'daily_units', timestamp_col => 'date')"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "(SELECT model, date, daily_units FROM hist), "
+            "TABLE actuals, horizon => 14, id_cols => ['series_id'])"
+        ),
+    )
+    for query_text in unpinned_timesfm_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True
+        unpinned_finding = next(
+            finding
+            for finding in review_result.findings
+            if finding.rule == "TIMESFM_UNPINNED_MODEL"
+        )
+        assert unpinned_finding.severity == "INFO"
+        assert "TimesFM 2.5" in unpinned_finding.remediation
+        assert "TimesFM 3.0" in unpinned_finding.remediation
+        assert "timesfm_backtesting" in unpinned_finding.remediation
+
+    # TabFM AI.EVALUATE with label_col => must NOT trigger TIMESFM_UNPINNED_MODEL
+    tabfm_unpinned = review_sql(
+        "SELECT * FROM AI.EVALUATE(TABLE train_t, TABLE test_t, label_col => 'y')"
+    )
+    assert tabfm_unpinned.ok is True
+    assert any(finding.rule == "TABFM_UNPINNED_MODEL" for finding in tabfm_unpinned.findings)
+    assert not any(finding.rule == "TIMESFM_UNPINNED_MODEL" for finding in tabfm_unpinned.findings)
+
+    # 2. AI_EVALUATE_STATUS_EMPTY_STRING (WARNING) for = '', != '', <> '' on NULL-on-success cols
+    bad_status_queries = (
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5') WHERE ai_evaluate_status = ''"
+        ),
+        "SELECT * FROM my_ds.eval_results WHERE ai_evaluate_status != ''",
+        "SELECT * FROM my_ds.eval_results WHERE e.ai_evaluate_status <> ''",
+        (
+            "SELECT * FROM AI.DETECT_ANOMALIES("
+            "TABLE hist, TABLE target, data_col => 'daily_units', timestamp_col => 'date', "
+            "model => 'TimesFM 2.5') WHERE ai_detect_anomalies_status = ''"
+        ),
+        "SELECT * FROM my_ds.anomaly_results WHERE ai_detect_anomalies_status != ''",
+        'SELECT * FROM my_ds.anomaly_results WHERE "" <> a.ai_detect_anomalies_status',
+        "SELECT * FROM my_ds.eval_results AS t WHERE '' = `t`.`ai_evaluate_status`",
+    )
+    for query_text in bad_status_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is True
+        status_finding = next(
+            finding
+            for finding in review_result.findings
+            if finding.rule == "AI_EVALUATE_STATUS_EMPTY_STRING"
+        )
+        assert status_finding.severity == "WARNING"
+        assert "IS NULL" in status_finding.remediation
+        assert "IS NOT NULL" in status_finding.remediation
+
+    # 3. AI_EVALUATE_UNSUPPORTED_COVARIATES (ERROR)
+    bad_covariate_queries = (
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, target_cols => ['daily_units'], "
+            "timestamp_col => 'date', model => 'TimesFM 3.0')"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, data_col => 'daily_units', timestamp_col => 'date', "
+            "past_covariate_cols => ['foot_traffic'], model => 'TimesFM 3.0')"
+        ),
+        (
+            "SELECT * FROM AI.EVALUATE("
+            "TABLE hist, TABLE actuals, data_col => 'daily_units', timestamp_col => 'date', "
+            "future_covariate_cols => ['promo_flag'], model => 'TimesFM 3.0')"
+        ),
+    )
+    for query_text in bad_covariate_queries:
+        review_result = review_sql(query_text)
+        assert review_result.ok is False
+        assert review_result.error_count == 1
+        cov_finding = next(
+            finding
+            for finding in review_result.findings
+            if finding.rule == "AI_EVALUATE_UNSUPPORTED_COVARIATES"
+        )
+        assert cov_finding.severity == "ERROR"
+        assert "AI.FORECAST" in cov_finding.remediation
+        assert "TimesFM 3.0" in cov_finding.remediation
+        assert "ML.METRICS" in cov_finding.remediation
+        assert "timesfm_backtesting" in cov_finding.remediation
+
+
+def test_forecasting_backtesting_triage_and_walkthrough_aliases(tmp_path: Path) -> None:
+    import ast
+    from types import MappingProxyType
+
+    from bigquery_data_science.forecasting_review import (
+        FORECASTING_WALKTHROUGH_ALIASES,
+        is_forecasting_backtest_query,
+    )
+
+    # Verify immutability, required aliases, and zero internal imports in forecasting_review.py
+    assert isinstance(FORECASTING_WALKTHROUGH_ALIASES, MappingProxyType)
+    expected_aliases = {
+        "timesfm_backtesting",
+        "arima_backtesting",
+        "forecasting_backtesting",
+        "rolling_origin",
+        "walk_forward",
+        "fva",
+        "horizon_decay",
+        "interval_calibration",
+    }
+    assert expected_aliases <= set(FORECASTING_WALKTHROUGH_ALIASES)
+
+    module_path = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "bigquery_data_science"
+        / "forecasting_review.py"
+    )
+    module_tree = ast.parse(module_path.read_text(encoding="utf-8"))
+    for node in ast.walk(module_tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith("bigquery_data_science")
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            assert not node.module.startswith("bigquery_data_science")
+
+    # General rolling-origin, walk-forward, FVA, horizon decay, and interval calibration routing
+    general_queries = (
+        "design rolling-origin backtesting for multi-series retail demand",
+        "walk-forward CV against Seasonal Naive with reporting-lag embargo",
+        "compute Forecast Value Added (FVA) and Brown tracking signal in BigQuery",
+        "measure horizon decay across 14-day demand forecasts",
+        "forecasting interval calibration with out-of-fold empirical residuals",
+        "compare TimesFM AI.FORECAST vs ARIMA_PLUS_XREG rolling-origin backtesting",
+    )
+    for query_text in general_queries:
+        assert is_forecasting_backtest_query(query_text) is True, query_text
+        triage_res = triage_task(query_text)
+        assert "Rolling-Origin Forecasting Backtesting" in triage_res.category, query_text
+        assert triage_res.recommended_skill == "bigquery-data-science", query_text
+        assert set(triage_res.recommended_skills) >= {
+            "bigquery-data-science",
+            "bigquery-ai",
+            "bigquery-ml",
+            "bigquery-mlops",
+        }
+        rendered = triage_res.format_text()
+        for expected_token in (
+            "timesfm_backtesting",
+            "arima_backtesting",
+            "AI.FORECAST",
+            "ARIMA_PLUS_XREG",
+            "ML.METRICS",
+            "FVA",
+        ):
+            assert expected_token in rendered, f"{expected_token!r} missing for {query_text!r}"
+
+    # Explicit TimesFM signal -> bigquery-ai primary
+    timesfm_triage = triage_task(
+        "rolling-origin backtesting with TimesFM 3.0 past_covariate_cols and AI.FORECAST"
+    )
+    assert "Rolling-Origin Forecasting Backtesting" in timesfm_triage.category
+    assert timesfm_triage.recommended_skill == "bigquery-ai"
+    assert timesfm_triage.recommended_skills == ["bigquery-ai", "bigquery-ml", "bigquery-mlops"]
+
+    # Explicit ARIMA signal -> bigquery-ml primary
+    arima_triage = triage_task(
+        "walk-forward backtesting for ARIMA_PLUS_XREG with trained_horizon and ML.EXPLAIN_FORECAST"
+    )
+    assert "Rolling-Origin Forecasting Backtesting" in arima_triage.category
+    assert arima_triage.recommended_skill == "bigquery-ml"
+    assert arima_triage.recommended_skills == ["bigquery-ml", "bigquery-ai", "bigquery-mlops"]
+
+    # Regression guards: existing non-backtesting routes must remain untouched
+    assert is_forecasting_backtest_query("forecast daily store sales with holidays") is False
+    assert (
+        is_forecasting_backtest_query("calibrate predicted probabilities with Platt scaling")
+        is False
+    )
+    assert is_forecasting_backtest_query("cross validation for logistic regression") is False
+    assert (
+        "Time-Series Forecasting"
+        in triage_task("forecast daily store sales with holidays").category
+    )
+    assert (
+        "Probability Calibration"
+        in triage_task("calibrate predicted probabilities with Platt scaling and ECE").category
+    )
+    assert (
+        "Rare-Event Fraud"
+        in triage_task("recalibrate AI.EVALUATE TabFM probabilities for rare fraud").category
+    )
+    assert (
+        "Tabular Prediction"
+        in triage_task("cross validation for logistic regression classifier").category
+    )
+
+    # Isolated walkthrough alias resolution for both Stage 1 narratives
+    custom_skills = tmp_path / "skills"
+    ai_nar = custom_skills / "bigquery-ai" / "narrative"
+    ml_nar = custom_skills / "bigquery-ml" / "narrative"
+    ai_nar.mkdir(parents=True)
+    ml_nar.mkdir(parents=True)
+    (ai_nar / "timesfm_backtesting.md").write_text(
+        "# TimesFM Rolling-Origin Backtesting\n\n`AI.FORECAST` FVA and interval calibration.\n",
+        encoding="utf-8",
+    )
+    (ml_nar / "arima_backtesting.md").write_text(
+        "# ARIMA_PLUS Walk-Forward Backtesting\n\n`ARIMA_PLUS_XREG` and `ML.EXPLAIN_FORECAST`.\n",
+        encoding="utf-8",
+    )
+
+    for alias_name in (
+        "timesfm_backtesting",
+        "forecasting_backtesting",
+        "rolling_origin",
+        "rolling-origin",
+        "fva",
+        "horizon_decay",
+        "horizon-decay",
+        "interval_calibration",
+        "interval-calibration",
+    ):
+        walkthrough = get_walkthrough(alias_name, skills_dir=custom_skills)
+        assert walkthrough["found"] is True, f"Expected alias {alias_name} to resolve"
+        assert walkthrough["path"] == "bigquery-ai/narrative/timesfm_backtesting.md"
+
+    for ml_alias_name in ("arima_backtesting", "walk_forward", "walk-forward"):
+        ml_walkthrough = get_walkthrough(ml_alias_name, skills_dir=custom_skills)
+        assert ml_walkthrough["found"] is True, f"Expected alias {ml_alias_name} to resolve"
+        assert ml_walkthrough["path"] == "bigquery-ml/narrative/arima_backtesting.md"
+
+
+def test_cold_start_and_temporal_share_forecasting_triage_and_aliases(tmp_path: Path) -> None:
+    import ast
+    import sys
+    from types import MappingProxyType
+
+    from bigquery_data_science.forecasting_review import (
+        FORECASTING_WALKTHROUGH_ALIASES,
+        is_cold_start_forecasting_query,
+        is_forecasting_backtest_query,
+        is_temporal_share_forecasting_query,
+    )
+
+    # 1. Verify immutable 19-alias map and strict Layer 0 stdlib-only invariant
+    assert isinstance(FORECASTING_WALKTHROUGH_ALIASES, MappingProxyType)
+    assert len(FORECASTING_WALKTHROUGH_ALIASES) == 19
+    cold_start_aliases = (
+        "cold_start_forecasting",
+        "cold_start",
+        "sbc_profiling",
+        "intermittent_demand",
+    )
+    temporal_share_aliases = (
+        "temporal_and_share_forecasting",
+        "temporal_reconciliation",
+        "thief",
+        "market_share",
+        "compositional_forecasting",
+        "degree_days",
+        "holiday_ramps",
+    )
+    for alias_name in cold_start_aliases:
+        assert FORECASTING_WALKTHROUGH_ALIASES[alias_name] == "cold_start_forecasting"
+    for alias_name in temporal_share_aliases:
+        assert FORECASTING_WALKTHROUGH_ALIASES[alias_name] == "temporal_and_share_forecasting"
+
+    module_path = (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "bigquery_data_science"
+        / "forecasting_review.py"
+    )
+    module_source = module_path.read_text(encoding="utf-8")
+    assert len(module_source.splitlines()) < 350
+    module_tree = ast.parse(module_source)
+    for node in ast.walk(module_tree):
+        if isinstance(node, ast.Import):
+            for imported in node.names:
+                top_level = imported.name.split(".", 1)[0]
+                assert not imported.name.startswith("bigquery_data_science")
+                assert top_level in sys.stdlib_module_names
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "Relative imports are forbidden in Layer 0 leaf"
+            assert node.module is not None
+            top_level = node.module.split(".", 1)[0]
+            assert not node.module.startswith("bigquery_data_science")
+            assert top_level in sys.stdlib_module_names
+
+    # 2. Cold-start / intermittent-demand / Syntetos-Boylan (SBC, ADI, CV²) triage routing
+    for cv_squared_query in (
+        "forecasting CV-squared",
+        "forecasting CV_squared",
+        "forecasting CV squared",
+        "forecasting CV²",
+    ):
+        assert is_forecasting_backtest_query(cv_squared_query) is False, cv_squared_query
+
+    cold_start_queries = (
+        "cold-start forecasting for new product launches with AI.EMBED and VECTOR_SEARCH",
+        "Syntetos-Boylan (SBC) profiling with ADI and CV² before demand forecasting",
+        "ADI/CV²",
+        "SBC ADI/CV²",
+        "forecasting CV-squared for intermittent demand",
+        "forecast intermittent and lumpy SKU demand where MAPE explodes",
+        "compute ADI and CV^2 to classify flatline and sporadic retail SKUs",
+        "Day-0 semantic analog donor matching with embeddinggemma-300m and TimesFM 3.0",
+        "Empirical-Bayes donor scaling for 7-day cold-start SKU launch forecasts",
+        "recommend a cold-start forecasting workflow for new product launches",
+    )
+    for query_text in cold_start_queries:
+        assert is_cold_start_forecasting_query(query_text) is True, query_text
+        assert is_forecasting_backtest_query(query_text) is False, query_text
+        assert is_temporal_share_forecasting_query(query_text) is False, query_text
+        triage_result = triage_task(query_text)
+        assert "Cold-Start, Intermittent-Demand" in triage_result.category, query_text
+        assert triage_result.recommended_skill == "bigquery-ai", query_text
+        assert triage_result.recommended_skills == [
+            "bigquery-ai",
+            "bigquery-ml",
+            "bigquery-mlops",
+        ], query_text
+        rendered = triage_result.format_text()
+        for expected_token in (
+            "cold_start_forecasting",
+            "arima_backtesting",
+            "AI.EMBED",
+            "VECTOR_SEARCH",
+            "AI.FORECAST",
+            "ML.METRICS",
+            "SBC",
+            "ADI",
+            "CV²",
+        ):
+            assert expected_token in rendered, f"{expected_token!r} missing for {query_text!r}"
+
+    # 3. Temporal reconciliation (THieF), compositional market share (CLR), and regressors
+    temporal_share_queries = (
+        "temporal reconciliation with THieF across daily, weekly, and 4-week forecasts",
+        "align daily and weekly ARIMA_PLUS forecasts using structural WLS (wls_struct)",
+        "compositional market-share forecasting with Centered Log-Ratio CLR softmax closure",
+        "CLR market share",
+        "CLR shares",
+        "market share CLR",
+        "forecast channel market share so daily totals sum to 100% without negative values",
+        "add heating and cooling degree days (HDD/CDD) to ARIMA_PLUS_XREG utility demand",
+        "model moving-holiday lead/lag ramps and Fourier harmonics in BigQuery ML",
+        "reconcile daily and weekly forecasts across S&OP planning cadences",
+    )
+    for query_text in temporal_share_queries:
+        assert is_temporal_share_forecasting_query(query_text) is True, query_text
+        assert is_cold_start_forecasting_query(query_text) is False, query_text
+        triage_result = triage_task(query_text)
+        assert "Temporal Reconciliation, Compositional Market-Share" in triage_result.category, (
+            query_text
+        )
+        assert triage_result.recommended_skill == "bigquery-ml", query_text
+        assert triage_result.recommended_skills == ["bigquery-ml", "bigquery-ai"], query_text
+        rendered = triage_result.format_text()
+        for expected_token in (
+            "temporal_and_share_forecasting",
+            "hierarchical_forecasting",
+            "timesfm_backtesting",
+            "THieF",
+            "CLR",
+            "ARIMA_PLUS_XREG",
+            "ML.METRICS",
+            "AI.FORECAST",
+        ):
+            assert expected_token in rendered, f"{expected_token!r} missing for {query_text!r}"
+
+    # 4. Non-regression guards across backtesting, hierarchical, fraud, calibration, and peers
+    regression_cases = (
+        (
+            "rolling-origin backtesting with TimesFM 3.0 past_covariate_cols and AI.FORECAST",
+            "Rolling-Origin Forecasting Backtesting",
+            "bigquery-ai",
+        ),
+        (
+            "walk-forward CV against Seasonal Naive with reporting-lag embargo",
+            "Rolling-Origin Forecasting Backtesting",
+            "bigquery-data-science",
+        ),
+        (
+            "hierarchical forecasting with ARIMA_PLUS hierarchical_time_series_cols",
+            "Time-Series Forecasting",
+            "bigquery-data-science",
+        ),
+        (
+            "forecast daily store sales with holidays",
+            "Time-Series Forecasting",
+            "bigquery-data-science",
+        ),
+        (
+            "decompose seasonal time series with ML.TREND",
+            "Time-Series Decomposition",
+            "bigquery-ml",
+        ),
+        (
+            "detect rare-event credit card fraud with extreme class imbalance",
+            "Rare-Event Fraud",
+            "bigquery-data-science",
+        ),
+        (
+            "calibrate predicted probabilities with Platt scaling, Brier score, and ECE",
+            "Probability Calibration",
+            "bigquery-ml",
+        ),
+        (
+            "teacher-student distillation from zero-shot AI.CLASSIFY to LOGISTIC_REG",
+            "Distillation",
+            "bigquery-ml",
+        ),
+        (
+            "monitor external model inference logs with delayed-label evaluation",
+            "External-Model Monitoring",
+            "bigquery-mlops",
+        ),
+        (
+            "prevent cold-start row drops in ML.ENTITY_FEATURES_AT_TIME with AI.EMBED",
+            "Unstructured Point-in-Time Feature Store",
+            "bigquery-mlops",
+        ),
+        (
+            "synthetic control with donor pool for retail demand intervention",
+            "Causal Inference",
+            "bigquery-ml",
+        ),
+        (
+            "estimate causal treatment effect of a new product launch on demand",
+            "Causal Inference",
+            "bigquery-ml",
+        ),
+        (
+            "why did market share metric move across segments",
+            "Key-Driver",
+            "bigquery-ai",
+        ),
+        (
+            "hybrid vector and keyword search over SKU catalog",
+            "Embeddings, Vector Search",
+            "bigquery-ai",
+        ),
+        (
+            "cold start recommendations with matrix factorization",
+            "Tabular Prediction",
+            "bigquery-ml",
+        ),
+        (
+            "cold start product recommendations using matrix factorization",
+            "Tabular Prediction",
+            "bigquery-ml",
+        ),
+        (
+            "cold-start SKU recommendations with collaborative filtering",
+            "Embeddings, Vector Search",
+            "bigquery-ai",
+        ),
+        (
+            "cold-start user recommendations with collaborative filtering",
+            "Tabular Prediction",
+            "bigquery-ml",
+        ),
+        (
+            "softmax classification with DNN_CLASSIFIER on tabular data",
+            "Tabular Prediction",
+            "bigquery-ml",
+        ),
+    )
+    for query_text, expected_category, expected_skill in regression_cases:
+        assert is_cold_start_forecasting_query(query_text) is False, query_text
+        assert is_temporal_share_forecasting_query(query_text) is False, query_text
+        triage_result = triage_task(query_text)
+        assert expected_category in triage_result.category, (
+            f"Expected {expected_category!r} for {query_text!r}, got {triage_result.category!r}"
+        )
+        assert triage_result.recommended_skill == expected_skill, query_text
+
+    # 5. Isolated walkthrough resolution across all 19 forecasting aliases (including 11 new)
+    custom_skills = tmp_path / "skills"
+    ai_narratives_dir = custom_skills / "bigquery-ai" / "narrative"
+    ml_narratives_dir = custom_skills / "bigquery-ml" / "narrative"
+    ai_narratives_dir.mkdir(parents=True)
+    ml_narratives_dir.mkdir(parents=True)
+    (ai_narratives_dir / "timesfm_backtesting.md").write_text(
+        "# TimesFM Rolling-Origin Backtesting\n",
+        encoding="utf-8",
+    )
+    (ml_narratives_dir / "arima_backtesting.md").write_text(
+        "# ARIMA_PLUS Walk-Forward Backtesting\n",
+        encoding="utf-8",
+    )
+    (ai_narratives_dir / "cold_start_forecasting.md").write_text(
+        "# Cold-Start & Intermittent-Demand Forecasting\n\n"
+        "Syntetos-Boylan (`SBC`), `AI.EMBED`, `VECTOR_SEARCH`, and `AI.FORECAST`.\n",
+        encoding="utf-8",
+    )
+    (ml_narratives_dir / "temporal_and_share_forecasting.md").write_text(
+        "# Temporal Reconciliation, Market Share & Calendar/Weather Regressors\n\n"
+        "`ARIMA_PLUS_XREG`, `THieF` WLS reconciliation, and `CLR` softmax closure.\n",
+        encoding="utf-8",
+    )
+
+    expected_paths = {
+        "timesfm_backtesting": "bigquery-ai/narrative/timesfm_backtesting.md",
+        "arima_backtesting": "bigquery-ml/narrative/arima_backtesting.md",
+        "cold_start_forecasting": "bigquery-ai/narrative/cold_start_forecasting.md",
+        "temporal_and_share_forecasting": "bigquery-ml/narrative/temporal_and_share_forecasting.md",
+    }
+    for alias_name, target_stem in FORECASTING_WALKTHROUGH_ALIASES.items():
+        walkthrough = get_walkthrough(alias_name, skills_dir=custom_skills)
+        assert walkthrough["found"] is True, f"Expected alias {alias_name} to resolve"
+        assert walkthrough["path"] == expected_paths[target_stem], alias_name
+
+        hyphen_variant = alias_name.replace("_", "-")
+        if hyphen_variant != alias_name:
+            hyphen_walkthrough = get_walkthrough(hyphen_variant, skills_dir=custom_skills)
+            assert hyphen_walkthrough["found"] is True, (
+                f"Expected hyphen alias {hyphen_variant} to resolve"
+            )
+            assert hyphen_walkthrough["path"] == expected_paths[target_stem], hyphen_variant

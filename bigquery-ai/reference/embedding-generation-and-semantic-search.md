@@ -150,6 +150,8 @@ Returns a STRUCT with:
 
 **BigFrames API:** `bigframes.bigquery.ai.embed(content, *, endpoint=..., model=..., connection_id=..., task_type=..., title=..., model_params=...)` (available in `bigframes 2.51.0+`) — Scalar wrapper returning a Series of `STRUCT<result ARRAY<FLOAT64>, status STRING>`. Access vectors with `.struct.field("result")`. For table-valued remote models, `bbq.ai.generate_embedding()` is also available.
 
+**Repo example (tested):** [`workflows/cold_start_forecasting/`](../workflows/cold_start_forecasting/) — embeds a 24-SKU product catalog with built-in `AI.EMBED(..., model => 'embeddinggemma-300m')` (`0` billed AI tokens) to match `< 14`-day launches to mature analog donors via `VECTOR_SEARCH`.
+
 ---
 
 ## `AI.GENERATE_EMBEDDING`
@@ -464,6 +466,8 @@ Supplying a non-empty `lexical_search_columns` is what makes the search hybrid. 
 **Provisioned throughput:** Not specified. When used with autonomous embedding generation on STRING columns, generative AI function limits apply.
 
 **BigFrames API:** `bigframes.bigquery.vector_search(base_table, column_to_search, query)` — Takes base table as string, query as DataFrame/Series. Supports `distance_type`, `top_k`, `fraction_lists_to_search`, `use_brute_force`. Also `bigframes.bigquery.create_vector_index()` for creating vector indexes.
+
+**Repo example (tested):** [`workflows/cold_start_forecasting/`](../workflows/cold_start_forecasting/) — runs batch `VECTOR_SEARCH(..., top_k => 3, distance_type => 'COSINE')` against `18` active non-flatline mature donors (`100%` subcategory alignment) to transfer weekly seasonality and warm-start `AI.FORECAST` (`TimesFM 3.0`).
 
 ---
 
