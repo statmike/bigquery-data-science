@@ -51,6 +51,8 @@ This project provides a progressive learning system: start with a quick overview
 | [Detailed Function Reference](RESOURCES.md) | Index to the deep reference — complete syntax, inputs, outputs, and limitations for every function, one page per category under [`reference/`](reference/) |
 | [Agent Skill](../skills/bigquery-ai/SKILL.md) | Packaged, use-case-organized reference for AI coding agents — see below |
 
+Looking for an ordered human reading path across both BigQuery AI and BigQuery ML? Start with the [Practitioner Guides](../guides/README.md) for curated tracks covering forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), customer growth and causal lift, tabular modeling, and production MLOps.
+
 ### Using this project with an AI coding agent
 
 This project's Agent Skill content lives centrally in [`skills/`](../skills/) at the repo root (alongside every other skill built from this repo), not inside this folder — see the [`bigquery-ai` skill](../skills/bigquery-ai/SKILL.md), a use-case-organized (generation, classification/scoring, embeddings/search, predictive AI, driver analysis, document processing, workflows), gotcha-rich distillation of `RESOURCES.md` built for coding agents, not just human readers.

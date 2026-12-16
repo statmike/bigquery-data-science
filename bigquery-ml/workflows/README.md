@@ -42,6 +42,8 @@ Workflows are the applied end-to-end content of this project. Each one is a sing
 
 Work through [the individual model notebooks](../models/) and [model-free function notebooks](../functions/) first. A workflow assumes you already know how each model type or `ML.*` function behaves on its own; its job is to show how they compose together, where the real statistical and SQL traps sit, and what the trade-offs look like on live data.
 
+Prefer an ordered reading track that combines both BigQuery ML and BigQuery AI workflows by business problem? Browse the [Practitioner Guides](../../guides/README.md) for step-by-step paths across forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), causal lift, tabular modeling, and MLOps.
+
 **Parent:** [BigQuery ML](../) · [Detailed Reference](../RESOURCES.md) · [Interactive Overview](../overview.ipynb) · [Pipelines (Orchestration)](../README.md#pipelines)
 
 ---

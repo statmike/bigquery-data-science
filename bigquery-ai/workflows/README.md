@@ -42,6 +42,8 @@ Workflows are the graduation content of this project. Each one is a single runna
 
 Work through [the individual function notebooks](../functions/) first. A workflow assumes you already know what each function does on its own; its job is to show how they fit together and where the seams are.
 
+Prefer an ordered reading track that combines both BigQuery AI and BigQuery ML workflows by business problem? Browse the [Practitioner Guides](../../guides/README.md) for step-by-step paths across forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), causal lift, tabular modeling, and MLOps.
+
 **Parent:** [BigQuery AI Functions](../) · [Detailed Function Reference](../RESOURCES.md) · [Interactive Overview](../overview.ipynb)
 
 ---

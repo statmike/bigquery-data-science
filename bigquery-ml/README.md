@@ -54,6 +54,8 @@ This is the sibling project to [**BigQuery AI Functions**](../bigquery-ai/) (Gem
 
 New to BigQuery ML? Start with the [**Logistic Regression**](models/logistic_regression/) model — it walks the entire lifecycle end to end and is the template every other model follows.
 
+Looking for an ordered human reading path across both BigQuery ML and BigQuery AI? Start with the [Practitioner Guides](../guides/README.md) for curated tracks covering forecasting, fraud and risk, search and Retrieval-Augmented Generation (RAG), customer growth and causal lift, tabular modeling, and production MLOps.
+
 ### Using this project with an AI coding agent
 
 This project's Agent Skill content lives centrally in [`skills/`](../skills/) at the repo root (alongside every other skill built from this repo), not inside this folder — see the [`bigquery-ml` skill](../skills/bigquery-ml/SKILL.md), a use-case-organized (classification / regression / unsupervised / model management / preprocessing / workflows-and-pipelines), gotcha-rich distillation of `RESOURCES.md` built for coding agents, not just human readers.

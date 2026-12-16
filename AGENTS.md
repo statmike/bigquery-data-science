@@ -6,6 +6,7 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first; it is the single source of trut
 
 - `bigquery-ml/` — Live-executed BigQuery ML notebooks, SQL companions, domain references, workflows, and MLOps pipelines.
 - `bigquery-ai/` — Live-executed BigQuery AI function notebooks, SQL companions, domain references, and multi-function workflows.
+- `guides/` — Human-focused practitioner reading tracks across both hubs (excluded from the PyPI wheel and `sync_headers.py`, checked by `check-links` and `check-markdown`, zero hardcoded global counts).
 - `skills/` — Bundled 4-Lens Agent Skills (`SKILL.md`, `reference/`, `<25 KB` `syntax/` cards, `narrative/` walkthroughs, and `skill.manifest.json`).
 - `src/bigquery_data_science/` — Zero-dependency Python CLI, offline catalog, stdio MCP server, and maintainer verification tooling.
 - `tests/` — Offline unit, packaging, catalog, MCP, and tooling regression test suite (`pytest`).

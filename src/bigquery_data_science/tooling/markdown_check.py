@@ -35,6 +35,7 @@ _EDITORIAL_HISTORY_PHRASE_RE = re.compile(
 )
 
 # Guardrail B: Prose exclamation marks in scoped reader-facing docs and workflow notebooks.
+_GUIDES_DIRNAME = "guides"
 _EXCLAMATION_SCOPED_FILES: frozenset[str] = frozenset(
     {
         "README.md",
@@ -90,6 +91,8 @@ def _should_check_exclamations(rel_path: str) -> bool:
     if norm in _EXCLAMATION_SCOPED_FILES:
         return True
     parts = PurePosixPath(norm).parts
+    if len(parts) >= 2 and parts[0] == _GUIDES_DIRNAME and parts[-1].endswith(".md"):
+        return True
     if len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
         return True
     if (

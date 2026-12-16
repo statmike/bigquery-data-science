@@ -40,6 +40,7 @@ EXCLUDE = [
     'tests',
     'scripts',
     'docs',
+    'guides',
     '*/PLANS.md',
     '*/CLAUDE.md',
     '*/CHANGELOG.md',
