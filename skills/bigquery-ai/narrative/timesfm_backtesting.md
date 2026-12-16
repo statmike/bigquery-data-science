@@ -37,6 +37,8 @@ All methods below are introduced once here and referenced by their short names t
 
 **Compare with BigQuery ML:** `bigquery-ml/workflows/arima_backtesting` (`ARIMA Backtesting`) | `bigquery-ml/functions/evaluation` (`ML.METRICS`)
 
+**Related workflows:** `workflows/cold_start_forecasting` (`Cold-Start & Demand-Regime Forecasting`) (Syntetos-Boylan Classification pre-flight routing and semantic donor warm-start for `< 14`-day launches) | `bigquery-ml/workflows/temporal_and_share_forecasting` (`Temporal Reconciliation, Weather Regressors & Market-Share Forecasting`) (deterministic weather/holiday regressors, pure-SQL temporal reconciliation, and simplex-closed market shares)
+
 **Launch stage:** Univariate `AI.FORECAST` (`TimesFM 2.5`), the TimesFM branch of `AI.EVALUATE`, and `AI.AGG` are GA; multivariate `AI.FORECAST` (`TimesFM 3.0`, `target_cols`, covariates) and `ML.METRICS` are Preview.
 
 **Prerequisites:** `setup` (Setup guide) | `RESOURCES.md` (Function reference)

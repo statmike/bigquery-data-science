@@ -35,8 +35,8 @@ All model variants are introduced once below and referenced by their short names
 **Models used:** `models/arima_plus` (`ARIMA_PLUS`) | `models/arima_plus_xreg` (`ARIMA_PLUS_XREG`)
 **Functions used:** `ML.FORECAST` | `ML.EXPLAIN_FORECAST` | `ML.ARIMA_EVALUATE` | `ML.ARIMA_COEFFICIENTS` | `functions/evaluation` (`ML.METRICS`)
 
-**Compare with BigQuery AI:** `bigquery-ai/workflows/timesfm_backtesting` (`TimesFM Backtesting`) (identical 8-store panel and `S&OP` views for zero-training `TimesFM 2.5` and `TimesFM 3.0`) | `bigquery-ai/functions/ai_forecast` (`AI.FORECAST`)
-**Related BigQuery ML workflows:** `workflows/cross_validation` (`Cross-Validation`) | `workflows/causal_effect` (`Causal Effect`) (includes the verified `ML.FORECAST` interval multiplier analysis) | `workflows/hierarchical_forecasting` (`Hierarchical Forecasting`)
+**Compare with BigQuery AI:** `bigquery-ai/workflows/timesfm_backtesting` (`TimesFM Backtesting`) (identical 8-store panel and `S&OP` views for zero-training `TimesFM 2.5` and `TimesFM 3.0`) | `bigquery-ai/workflows/cold_start_forecasting` (`Cold-Start & Demand-Regime Forecasting`) (Syntetos-Boylan Classification pre-flight routing and donor warm-start for `< 14`-day launches) | `bigquery-ai/functions/ai_forecast` (`AI.FORECAST`)
+**Related BigQuery ML workflows:** `workflows/cross_validation` (`Cross-Validation`) | `workflows/causal_effect` (`Causal Effect`) (includes the verified `ML.FORECAST` interval multiplier analysis) | `workflows/hierarchical_forecasting` (`Hierarchical Forecasting`) | `workflows/temporal_and_share_forecasting` (`Temporal Reconciliation, Weather Regressors & Market-Share Forecasting`)
 
 **Data:** Self-contained deterministic 8-store × 420-day daily retail demand panel (`3,360` rows from `2025-01-01` through `2026-02-24`) with multi-scale store volumes, weekly and yearly seasonality, US holiday spikes, known-future `promo_flag` and `is_weekend` covariates, past-only `store_foot_traffic`, and heteroscedastic promotional noise.
 

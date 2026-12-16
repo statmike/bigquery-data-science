@@ -11,8 +11,10 @@ from types import MappingProxyType
 
 from bigquery_data_science.forecasting_review import (
     FORECASTING_WALKTHROUGH_ALIASES,
+    is_cold_start_forecasting_query,
     is_forecast_evaluate_call,
     is_forecasting_backtest_query,
+    is_temporal_share_forecasting_query,
     review_forecasting_sql,
     select_forecasting_backtest_skills,
 )
@@ -1768,6 +1770,171 @@ def _triage_unstructured_feature_store(query: str) -> TriageResult:
     )
 
 
+def _triage_cold_start_forecasting(query: str) -> TriageResult:
+    """Build a triage result for cold-start and intermittent-demand forecasting."""
+    return TriageResult(
+        query=query,
+        category=(
+            "Cold-Start, Intermittent-Demand & Syntetos-Boylan Forecasting "
+            "(`bigquery-ai` + `bigquery-ml` + `bigquery-mlops`)"
+        ),
+        recommended_skill="bigquery-ai",
+        recommended_skills=["bigquery-ai", "bigquery-ml", "bigquery-mlops"],
+        primary_options=[
+            (
+                "Syntetos-Boylan (`SBC`) SQL pre-flight classifier (`bigquery-ai` "
+                "`cold_start_forecasting`): compute Average Demand Interval "
+                "(`ADI = total_days / nonzero_days`), Squared Coefficient of Variation "
+                "(`CV² = POWER(STDDEV_POP(nonzero_y) / AVG(nonzero_y), 2)`), flatline "
+                "(`STDDEV_POP = 0`), and cold-start (`active_days < 14`) flags in one "
+                "reusable SQL query to route SKUs across Smooth, Erratic, Intermittent, "
+                "Lumpy, Flatline, and Cold-Start regimes using pooled `WAPE` and `MASE` "
+                "instead of exploding `MAPE`"
+            ),
+            (
+                "Day-0 semantic analog donor matching & Empirical-Bayes donor scaling "
+                "(`bigquery-ai` `cold_start_forecasting`): embed product catalog text "
+                "with `AI.EMBED(..., model => 'embeddinggemma-300m')`, retrieve top-K "
+                "mature non-flatline donors via `VECTOR_SEARCH`, build inverse-distance-"
+                "weighted `donor_seasonal_index` profiles in SQL, and either transfer "
+                "raw donor demand at Day 0 or shrink Day 1..7 launch levels toward "
+                "donor baselines"
+            ),
+            (
+                "Covariate-aware launch forecasting & mature-SKU backtesting "
+                "(`bigquery-ai` `cold_start_forecasting` + `bigquery-ml` "
+                "`arima_backtesting` + `bigquery-mlops`): pass `donor_seasonal_index` "
+                "via `future_covariate_cols` into `AI.FORECAST(..., model => 'TimesFM 3.0', "
+                "target_cols => ['daily_units'])` (masking holdout targets to `NULL`, "
+                "auditing `INFORMATION_SCHEMA.JOBS.gen_ai_stats`, and scoring with "
+                "`ML.METRICS`), graduate mature SKUs to `arima_backtesting` "
+                "(`ARIMA_PLUS` / `ARIMA_PLUS_XREG`), and schedule recurring regime "
+                "routing in `bigquery-mlops`"
+            ),
+        ],
+        head_to_head=(
+            "Percentage metrics like `MAPE` blow up or return `NULL` on zero-heavy "
+            "Intermittent and Lumpy SKUs, while newly launched SKUs with fewer than "
+            "`14` days of sales lack seasonal history for univariate models. Classify "
+            "every catalog SKU first with the SQL Syntetos-Boylan (`ADI = 1.32`, "
+            "`CV² = 0.49`) pre-flight gate, score intermittent series with pooled "
+            "`WAPE`, `MASE`, signed `Bias`, and `ML.METRICS`, and bridge cold-start "
+            "launches via `AI.EMBED` (`embeddinggemma-300m`) + `VECTOR_SEARCH` "
+            "semantic donor matching paired with Day-7 Empirical-Bayes scaling or "
+            "`AI.FORECAST(..., model => 'TimesFM 3.0', future_covariate_cols => "
+            "['donor_seasonal_index'])`. Once a launch matures into a Smooth or Erratic "
+            "regime, validate ongoing accuracy in `arima_backtesting` or "
+            "`timesfm_backtesting` and operationalize refreshes with `bigquery-mlops`."
+        ),
+        prerequisites=(
+            "`AI.EMBED` (`model => 'embeddinggemma-300m'`, GA BigQuery-native), "
+            "`VECTOR_SEARCH`, `AI.FORECAST` (`model => 'TimesFM 3.0'`), `ARIMA_PLUS`, "
+            "and `ML.METRICS` run on standard on-demand BigQuery with no Cloud Resource "
+            "Connection and no Enterprise reservation; `INFORMATION_SCHEMA.JOBS.gen_ai_stats` "
+            "requires `bigquery.jobs.listAll` (or `JOBS_BY_USER`)."
+        ),
+        next_steps=[
+            (
+                "Read walkthroughs `skills/bigquery-ai/narrative/cold_start_forecasting.md`, "
+                "`skills/bigquery-ml/narrative/arima_backtesting.md`, and "
+                "`skills/bigquery-ai/narrative/timesfm_backtesting.md`"
+            ),
+            (
+                "Inspect `skills/bigquery-ai/reference/predictive-ai.md`, "
+                "`skills/bigquery-ai/reference/embeddings-and-search.md`, and "
+                "`skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup AI.EMBED`, "
+                "`bigquery-data-science lookup VECTOR_SEARCH`, "
+                "`bigquery-data-science lookup AI.FORECAST`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
+def _triage_temporal_share_forecasting(query: str) -> TriageResult:
+    """Build a triage result for temporal reconciliation, share, and regressors."""
+    return TriageResult(
+        query=query,
+        category=(
+            "Temporal Reconciliation, Compositional Market-Share & Calendar/Weather "
+            "Regressors (`bigquery-ml` + `bigquery-ai`)"
+        ),
+        recommended_skill="bigquery-ml",
+        recommended_skills=["bigquery-ml", "bigquery-ai"],
+        primary_options=[
+            (
+                "Deterministic SQL calendar & weather regressors (`bigquery-ml` "
+                "`temporal_and_share_forecasting` + `ARIMA_PLUS_XREG`): build Heating "
+                "Degree Days (`HDD = GREATEST(0.0, 65.0 - temp_f)`), Cooling Degree Days "
+                "(`CDD = GREATEST(0.0, temp_f - 65.0)`), moving-holiday lead/lag ramps "
+                "(`pre_holiday_ramp`, `post_holiday_dip`), and annual Fourier harmonics "
+                "in SQL, pass future known regressors as the 3rd `ML.FORECAST` argument, "
+                "verify signs via `ML.ARIMA_COEFFICIENTS`, and score with `ML.METRICS`"
+            ),
+            (
+                "Pure-SQL Temporal Hierarchy Reconciliation (`THieF`, `bigquery-ml` "
+                "`temporal_and_share_forecasting` + `hierarchical_forecasting`): aggregate "
+                "history into cutoff-aligned non-overlapping Daily (`k=1`), Weekly "
+                "(`k=7`), and 4-Week (`k=28`) buckets, fit independent `ARIMA_PLUS` "
+                "models per cadence, and reconcile all three horizons via closed-form "
+                "Athanasopoulos Structural Weighted Least Squares (`wls_struct`) using "
+                "SQL window functions — pairing with `hierarchical_forecasting` "
+                "(`hierarchical_time_series_cols`) when spatial rollups are also needed"
+            ),
+            (
+                "Compositional market-share forecasting & rolling validation (`bigquery-ml` "
+                "`temporal_and_share_forecasting` + `bigquery-ai` `timesfm_backtesting`): "
+                "apply the Centered Log-Ratio (`CLR`) transform in SQL, forecast "
+                "unconstrained log-ratios with multi-series `ARIMA_PLUS` "
+                "(`time_series_id_col`), and close predictions back onto the `100%` "
+                "simplex via softmax (`100.0 * EXP(z_hat) / SUM(EXP(z_hat)) OVER "
+                "(PARTITION BY forecast_date)`); benchmark rolling-origin accuracy "
+                "against zero-training `AI.FORECAST` in `timesfm_backtesting`"
+            ),
+        ],
+        head_to_head=(
+            "Vanilla univariate models miss nonlinear V-shaped temperature demand "
+            "(`HDD`/`CDD`) and multi-day pre-holiday build-ups; engineer deterministic "
+            "SQL regressors for `ARIMA_PLUS_XREG` and inspect `ML.ARIMA_COEFFICIENTS` "
+            "to confirm economically sensible signs. When Daily sums disagree with Weekly "
+            "and 4-Week Sales and Operations Planning (`S&OP`) horizons, aggregate into "
+            "cutoff-aligned buckets and apply closed-form `THieF` Structural Weighted "
+            "Least Squares (`wls_struct`) directly in SQL (using `hierarchical_forecasting` "
+            "for cross-sectional spatial trees). For multi-channel market shares that "
+            "must stay strictly inside `(0, 100)` and sum to `100%`, forecast `CLR` "
+            "log-ratios instead of raw percentages and apply softmax closure, then "
+            "cross-check multi-fold accuracy with `timesfm_backtesting` (`AI.FORECAST`)."
+        ),
+        prerequisites=(
+            "`ARIMA_PLUS`, `ARIMA_PLUS_XREG`, `ML.FORECAST`, `ML.ARIMA_COEFFICIENTS`, "
+            "`ML.METRICS`, and `AI.FORECAST` run on standard on-demand BigQuery with "
+            "no Cloud Resource Connection and no Enterprise reservation."
+        ),
+        next_steps=[
+            (
+                "Read walkthroughs "
+                "`skills/bigquery-ml/narrative/temporal_and_share_forecasting.md`, "
+                "`skills/bigquery-ml/narrative/hierarchical_forecasting.md`, and "
+                "`skills/bigquery-ai/narrative/timesfm_backtesting.md`"
+            ),
+            (
+                "Inspect `skills/bigquery-ml/reference/unsupervised-and-specialized.md`, "
+                "`skills/bigquery-ml/reference/workflows-and-pipelines.md`, and "
+                "`skills/bigquery-ai/reference/predictive-ai.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup ARIMA_PLUS_XREG`, "
+                "`bigquery-data-science lookup ARIMA_PLUS`, "
+                "`bigquery-data-science lookup ML.METRICS`, and "
+                "`bigquery-data-science lookup AI.FORECAST`"
+            ),
+        ],
+    )
+
+
 def _triage_forecasting_backtesting(query: str, text: str) -> TriageResult:
     """Build a triage result for rolling-origin forecasting backtesting."""
     primary_skill, collaborating_skills = select_forecasting_backtest_skills(text)
@@ -1927,6 +2094,12 @@ def triage_task(
                 ),
             ],
         )
+
+    if is_cold_start_forecasting_query(text):
+        return _triage_cold_start_forecasting(query)
+
+    if is_temporal_share_forecasting_query(text):
+        return _triage_temporal_share_forecasting(query)
 
     if is_forecasting_backtest_query(text):
         return _triage_forecasting_backtesting(query, text)

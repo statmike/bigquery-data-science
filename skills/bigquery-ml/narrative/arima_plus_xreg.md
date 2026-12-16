@@ -19,7 +19,7 @@ Train a **multivariate time series forecasting** model with `CREATE MODEL` (mode
 
 **Data:** Same 5 Citi Bike stations and TEST window (last 28 days, `horizon = 28`) as `models/arima_plus` (`models/arima_plus/`), for direct forecast-accuracy comparison — plus 3 covariates computed per station/day: `avg_tripduration`, `pct_subscriber` (fraction `usertype='Subscriber'`), `ratio_gender` (fraction `gender='female'` among known genders). `capacity` (used by the old repo notebook) is deliberately dropped — it needs a join to a separate, current-only stations table and was NULL for some stations there too.
 
-**Featured in:** `workflows/arima_backtesting` (ARIMA Rolling-Origin Backtesting) — benchmarks covariate-driven `ARIMA_PLUS_XREG` across rolling origins, embargoed reporting lags, and out-of-fold prediction-interval calibration.
+**Featured in:** `workflows/arima_backtesting` (ARIMA Rolling-Origin Backtesting) — benchmarks covariate-driven `ARIMA_PLUS_XREG` across rolling origins, embargoed reporting lags, and out-of-fold prediction-interval calibration | `workflows/temporal_and_share_forecasting` (Temporal Reconciliation, Weather Regressors & Market-Share Forecasting) — pairs deterministic Heating and Cooling Degree Days (`HDD`/`CDD`), Fourier harmonics, and moving-holiday lead/lag ramps with `ARIMA_PLUS_XREG`.
 
 **References:** `RESOURCES.md` (Full reference) | [CREATE MODEL (multivariate time series) docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create-multivariate-time-series) | `setup` (Setup guide)
 

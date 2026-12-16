@@ -17,6 +17,8 @@ Four techniques, in increasing sophistication:
 
 **A real, measured GOTCHA drives how Step 4 is built:** pre-validating this notebook found `BOOSTED_TREE_REGRESSOR` takes ~2.5–4.5 minutes to train per model in BigQuery ML — regardless of data size (this dataset has fewer than 1,000 training rows) and regardless of a BigQuery Editions slot reservation (tested directly: a reservation made no measurable difference, confirming the cost is inherent to this model type's training path, not slot-queueing). Training 28 of these sequentially would take 1.5–2 hours. Section 4 instead submits training jobs **concurrently** (confirmed live: BigQuery runs independently-named `CREATE MODEL` jobs from the same client in true parallel, not queued) in batches, cutting wall time from hours to tens of minutes.
 
+**Related forecasting workflows:** To extend single-window 28-day holdout evaluation into multi-fold rolling-origin backtesting with Forecast Value Added (`FVA`) and out-of-fold interval calibration, see `workflows/arima_backtesting` (ARIMA Rolling-Origin Backtesting) and `bigquery-ai/workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting).
+
 ---
 ## Setup
 

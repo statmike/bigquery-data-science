@@ -84,4 +84,6 @@ Returns a STRUCT with:
 
 **BigFrames API:** `bigframes.bigquery.ai.embed(content, *, endpoint=..., model=..., connection_id=..., task_type=..., title=..., model_params=...)` (available in `bigframes 2.51.0+`) — Scalar wrapper returning a Series of `STRUCT<result ARRAY<FLOAT64>, status STRING>`. Access vectors with `.struct.field("result")`. For table-valued remote models, `bbq.ai.generate_embedding()` is also available.
 
+**Repo example (tested):** [`workflows/cold_start_forecasting/`](https://github.com/statmike/bigquery-data-science/blob/main/bigquery-ai/workflows/cold_start_forecasting) — embeds a 24-SKU product catalog with built-in `AI.EMBED(..., model => 'embeddinggemma-300m')` (`0` billed AI tokens) to match `< 14`-day launches to mature analog donors via `VECTOR_SEARCH`.
+
 ---

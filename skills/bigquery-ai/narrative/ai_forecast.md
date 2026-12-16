@@ -20,7 +20,7 @@
 - `bigquery-ml/functions/time_series` (`ML.TREND` / `ML.SEASONALITY` / `ML.DETECT_CHANGE_POINTS`) — model-free decomposition rather than forecasting: trend, seasonal components, and sustained structural change points, with no `CREATE MODEL` and no foundation model. Reach for these when the question is *what has this series been doing* rather than *what will it do next*.
 - `bigquery-ml/workflows/causal_effect` (`AI.CAUSAL_EFFECT`) — **the same forecasting idea aimed backwards.** It is not TimesFM: it wraps `ARIMA_PLUS`, and the sibling notebook reproduces its counterfactual bit-for-bit with a plain `CREATE MODEL ... ARIMA_PLUS`. Instead of forecasting past the end of the data, it forecasts past a point *inside* the data — the intervention date — and reports how far the observed values ran from that counterfactual. Reach for it when the question is *what would have happened without the change*, and for `AI.FORECAST` when the question is *what happens next*.
 
-**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting)
+**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting) | `workflows/cold_start_forecasting` (Cold-Start & Demand-Regime Forecasting)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-forecast) | `setup` (Setup guide)
 

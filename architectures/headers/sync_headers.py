@@ -12,9 +12,14 @@ import json
 import os
 import sys
 import urllib.parse
+from pathlib import Path
 
 GITHUB_ACCOUNT = 'statmike'
 REPO_NAME = 'bigquery-data-science'
+
+SKIP_DIRS: frozenset[str] = frozenset(
+    {'.git', '.ipynb_checkpoints', '.venv', '.adk', '.pytest_cache', 'temp'}
+)
 
 EXCLUDE = [
     'README.md',
@@ -230,18 +235,9 @@ def main() -> int:
     updated = 0
 
     for root, dirs, files in os.walk(repo_base):
-        dirs[:] = [
-            d for d in dirs
-            if d not in {'.git', '.ipynb_checkpoints', '.venv', '.adk', '.pytest_cache', 'temp'}
-        ]
+        dirs[:] = [directory for directory in dirs if directory not in SKIP_DIRS]
         rel_root = root.replace(repo_base + '/', '', 1) if root != repo_base else ''
-        if (
-            root.endswith('.ipynb_checkpoints')
-            or '/temp' in root
-            or '.venv/' in root
-            or '.adk' in root
-            or '.pytest_cache' in root
-        ):
+        if any(part in SKIP_DIRS for part in Path(rel_root).parts):
             continue
 
         for file in sorted(files):
