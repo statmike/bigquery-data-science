@@ -234,7 +234,7 @@ Instead of scrolling through 120 individual rows here, jump directly into the do
 
 ## Contributing, Pre-Commit & CI/CD
 
-Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md).
+Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), and [`SECURITY.md`](SECURITY.md).
 
 - **GitHub Actions CI & Release Workflows:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `ruff`, `mypy`, `pytest`, `bigquery-data-science sweep`, `sync_headers.py --check`, and `./scripts/check_install.sh` across Python 3.11, 3.12, and 3.13 on every push and pull request. [`.github/workflows/release.yml`](.github/workflows/release.yml) publishes release candidates (`v*rc*`) to TestPyPI and production tags (`v*`) to PyPI via OIDC Trusted Publishing.
 - **Local Pre-Commit Hooks ([`.pre-commit-config.yaml`](.pre-commit-config.yaml)):** Install with `uv run pre-commit install` to run `ruff`, `mypy`, `bigquery-data-science sweep`, and `sync_headers.py --check` automatically before each commit.
@@ -242,7 +242,8 @@ Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_O
 Run the complete local verification and cold-install gate before submitting a pull request:
 
 ```bash
-uv run ruff check src tests && \
+uv run ruff format --check src tests && \
+  uv run ruff check src tests && \
   uv run mypy src && \
   uv run pytest -q && \
   uv run bigquery-data-science sweep && \
