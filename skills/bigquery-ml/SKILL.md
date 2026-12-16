@@ -1,6 +1,6 @@
 ---
 name: bigquery-ml
-description: Use when training, evaluating, deploying, or monitoring a machine learning model in BigQuery with SQL (CREATE MODEL and ML.* functions) — picking a model type, choosing a preprocessing function, point-in-time feature retrieval, causal inference (including AI.CAUSAL_EFFECT), or production retraining pipelines across 23 model types, 49 functions, 23 workflows, and 9 pipelines.
+description: Use when training, evaluating, deploying, or monitoring a machine learning model in BigQuery with SQL (CREATE MODEL and ML.* functions) — picking a model type, choosing a preprocessing function, point-in-time feature retrieval, causal inference (including AI.CAUSAL_EFFECT), or production retraining pipelines across 23 model types, 49 functions, 24 workflows, and 9 pipelines.
 metadata:
   version: "0.14.1"
 ---
@@ -9,14 +9,14 @@ metadata:
 
 BigQuery ML trains and serves models with SQL and Python (`bigframes.ml`): `CREATE MODEL` selects an algorithm via `model_type`, and `ML.*` functions evaluate, predict, explain, and monitor it — no data leaves BigQuery.
 
-This skill packages a verified, field-tested 4-Lens reference distilled from live-executing all 23 model types, 49 functions, 23 workflows, and 9 orchestration pipelines in `bigquery-ml/`.
+This skill packages a verified, field-tested 4-Lens reference distilled from live-executing all 23 model types, 49 functions, 24 workflows, and 9 orchestration pipelines in `bigquery-ml/`.
 
 ## Decision Tree (Lens 1 → Lens 2)
 
 1. **Do you have a labeled target to predict?**
    - Categorical label → see [`reference/classification.md`](reference/classification.md)
    - Continuous numeric label → see [`reference/regression.md`](reference/regression.md)
-   - No label (clustering, dimensionality reduction, recommendations, `ARIMA_PLUS`/`ARIMA_PLUS_XREG` forecasting, model-free `ML.TREND`/`ML.SEASONALITY`/`ML.DETECT_CHANGE_POINTS`, or `CONTRIBUTION_ANALYSIS`) → see [`reference/unsupervised-and-specialized.md`](reference/unsupervised-and-specialized.md)
+   - No label (clustering, dimensionality reduction, recommendations, `ARIMA_PLUS`/`ARIMA_PLUS_XREG` forecasting & rolling-origin backtesting in `arima_backtesting`, model-free `ML.TREND`/`ML.SEASONALITY`/`ML.DETECT_CHANGE_POINTS`, or `CONTRIBUTION_ANALYSIS`) → see [`reference/unsupervised-and-specialized.md`](reference/unsupervised-and-specialized.md)
 2. **Are you managing, deploying, or monitoring an existing model** (importing TF/TFLite/ONNX/XGBoost, calling a Vertex AI Endpoint via `REMOTE WITH CONNECTION`, exporting a BQML model, or checking drift/skew) → see [`reference/model-management.md`](reference/model-management.md)
    - **`REMOTE WITH CONNECTION` builds two different things:** `OPTIONS(endpoint = 'https://...')` is your deployed Vertex AI Endpoint consumed with `ML.PREDICT` ([`reference/model-management.md`](reference/model-management.md)). `OPTIONS(REMOTE_SERVICE_TYPE = '...')` is a handle to a pre-trained Google Cloud AI service (`ML.TRANSLATE`, `ML.UNDERSTAND_TEXT`, `ML.ANNOTATE_IMAGE`, `ML.TRANSCRIBE`, `ML.PROCESS_DOCUMENT`) documented in [`../bigquery-ai/reference/cloud-ai-service-models.md`](../bigquery-ai/reference/cloud-ai-service-models.md).
 3. **Are you exploring or preprocessing data independent of any model type** (`ML.DESCRIBE_DATA`, `ML.CORRELATION`, scalers, bucketizers, encoders, `ML.IMPUTER`, `ML.FEATURES_AT_TIME` / `ML.ENTITY_FEATURES_AT_TIME`, text, distance, or SQL image preprocessing) → see [`reference/preprocessing-functions.md`](reference/preprocessing-functions.md)
@@ -74,6 +74,6 @@ Before returning any `bigquery-ml` SQL or Python code, verify against this check
   - [`reference/unsupervised-and-specialized.md`](reference/unsupervised-and-specialized.md) — `KMEANS`, `PCA`, `AUTOENCODER`, `MATRIX_FACTORIZATION`, `CONTRIBUTION_ANALYSIS`, `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, `ML.TREND`, `ML.SEASONALITY`, `ML.DETECT_CHANGE_POINTS`
   - [`reference/model-management.md`](reference/model-management.md) — `TRANSFORM_ONLY`, imported models (`TENSORFLOW`, `TENSORFLOW_LITE`, `ONNX`, `XGBOOST`), `REMOTE WITH CONNECTION`, `EXPORT MODEL`, `ML.VALIDATE_DATA_DRIFT`, `ML.VALIDATE_DATA_SKEW`
   - [`reference/preprocessing-functions.md`](reference/preprocessing-functions.md) — `ML.DESCRIBE_DATA`, `ML.CORRELATION`, scalers, bucketizers, encoders, `ML.IMPUTER`, `ML.FEATURES_AT_TIME`, `ML.ENTITY_FEATURES_AT_TIME`, text, distance, image preprocessing
-  - [`reference/workflows-and-pipelines.md`](reference/workflows-and-pipelines.md) — 23 composed workflows (including causal inference, `AI.CAUSAL_EFFECT`, 2-stage `ML + AI` fraud cascade, probability calibration, teacher-to-student distillation, model-free monitoring & FinOps, and unstructured point-in-time feature store) and 9 production orchestration pipelines
+  - [`reference/workflows-and-pipelines.md`](reference/workflows-and-pipelines.md) — 24 composed workflows (including rolling-origin ARIMA backtesting, causal inference, `AI.CAUSAL_EFFECT`, 2-stage `ML + AI` fraud cascade, probability calibration, teacher-to-student distillation, model-free monitoring & FinOps, and unstructured point-in-time feature store) and 9 production orchestration pipelines
 - **Lens 3 — Per-Statement Syntax Cards (`syntax/`, < 25 KB each)**: [`syntax/INDEX.md`](syntax/INDEX.md) (93 H2-sliced syntax cards)
-- **Lens 4 — Worked Walkthroughs (`narrative/`)**: 67 extracted notebook narratives in `narrative/*.md` (e.g., [`narrative/arima_plus.md`](narrative/arima_plus.md), [`narrative/feature_store.md`](narrative/feature_store.md), [`narrative/feature_store_workflow.md`](narrative/feature_store_workflow.md), [`narrative/unstructured_feature_store.md`](narrative/unstructured_feature_store.md))
+- **Lens 4 — Worked Walkthroughs (`narrative/`)**: 68 extracted notebook narratives in `narrative/*.md` (e.g., [`narrative/arima_backtesting.md`](narrative/arima_backtesting.md), [`narrative/arima_plus.md`](narrative/arima_plus.md), [`narrative/feature_store.md`](narrative/feature_store.md), [`narrative/feature_store_workflow.md`](narrative/feature_store_workflow.md), [`narrative/unstructured_feature_store.md`](narrative/unstructured_feature_store.md))

@@ -9,6 +9,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
+from bigquery_data_science.forecasting_review import (
+    FORECASTING_WALKTHROUGH_ALIASES,
+    is_forecast_evaluate_call,
+    is_forecasting_backtest_query,
+    review_forecasting_sql,
+    select_forecasting_backtest_skills,
+)
 from bigquery_data_science.installer import get_skills_dir
 from bigquery_data_science.tooling.markdown_anchors import headings
 from bigquery_data_science.tooling.pinned_models import (
@@ -1761,6 +1768,92 @@ def _triage_unstructured_feature_store(query: str) -> TriageResult:
     )
 
 
+def _triage_forecasting_backtesting(query: str, text: str) -> TriageResult:
+    """Build a triage result for rolling-origin forecasting backtesting."""
+    primary_skill, collaborating_skills = select_forecasting_backtest_skills(text)
+    return TriageResult(
+        query=query,
+        category=(
+            "Rolling-Origin Forecasting Backtesting, FVA & Interval Calibration "
+            "(`bigquery-ai` + `bigquery-ml` + `bigquery-mlops`)"
+        ),
+        recommended_skill=primary_skill,
+        recommended_skills=list(collaborating_skills),
+        primary_options=[
+            (
+                "Zero-training multi-fold TimesFM backtesting (`bigquery-ai` "
+                "`timesfm_backtesting`): explode anchored rolling folds via `CROSS JOIN` "
+                "and pass `id_cols => ['series_id', 'fold_id']` to `AI.FORECAST` "
+                "(`model => 'TimesFM 2.5'` or covariate-aware `model => 'TimesFM 3.0'` "
+                "with `NULL`-masked targets and `past_covariate_cols` / "
+                "`future_covariate_cols`) to evaluate all series and folds in one SQL "
+                "query, bypassing single-origin `AI.EVALUATE` limits, auditing "
+                "`INFORMATION_SCHEMA.JOBS.gen_ai_stats`, and summarizing results with "
+                "typed `AI.AGG`"
+            ),
+            (
+                "Trainable per-fold walk-forward ARIMA backtesting (`bigquery-ml` "
+                "`arima_backtesting`): run per-fold `ARIMA_PLUS` (`holiday_region = 'US'`) "
+                "and `ARIMA_PLUS_XREG` with `trained_horizon = gap + H` for reporting-lag "
+                "embargoes, clean `DROP MODEL IF EXISTS` teardown, cross-fold stability "
+                "checks via `ML.ARIMA_EVALUATE` / `ML.ARIMA_COEFFICIENTS`, and "
+                "`ML.EXPLAIN_FORECAST` component attribution"
+            ),
+            (
+                "Unified S&OP scorecard & out-of-fold interval calibration "
+                "(`bigquery-mlops` + `bigquery-ml` + `bigquery-ai`): benchmark against a "
+                "pure-SQL Seasonal Naive baseline (`LAG(..., 7)`) with Forecast Value "
+                "Added (`FVA`), volume-pooled Weighted Absolute Percentage Error (`WAPE`), "
+                "Mean Absolute Scaled Error (`MASE`), signed `Bias`, Brown's Tracking "
+                "Signal (`|TS| > 4.0`), horizon decay, Winkler score, and pinball loss; "
+                "fit per-horizon-band empirical residual quantiles (`PERCENTILE_CONT`) "
+                "strictly on inner folds and validate recalibrated intervals on an "
+                "untouched holdout fold before running a separate 100%-history production "
+                "forecast"
+            ),
+        ],
+        head_to_head=(
+            "A single holdout split cannot certify a forecasting pipeline for production, "
+            "and a backtest fold must never be shipped as the production forecast — always "
+            "run a separate 100%-history pass for live future horizons. Choose "
+            "`timesfm_backtesting` (`bigquery-ai`) for zero-training multi-fold evaluation "
+            "across many series in a single `AI.FORECAST` call (`id_cols => ['series_id', "
+            "'fold_id']`), pinning `model => 'TimesFM 2.5'` or `'TimesFM 3.0'`, keeping "
+            "past-only signals out of `future_covariate_cols`, and filtering "
+            "`ai_evaluate_status IS NULL` (not `= ''`). Choose `arima_backtesting` "
+            "(`bigquery-ml`) when you need custom holiday effects, inspectable regressor "
+            "weights (`ML.ARIMA_COEFFICIENTS`), `ML.EXPLAIN_FORECAST` attribution, or a "
+            "persisted model artifact (remembering `trained_horizon = gap + H` under "
+            "reporting lags). Score both with identical Seasonal Naive FVA, horizon-decay, "
+            "and out-of-fold residual calibration views (`ML.METRICS` for regression "
+            "verification) and schedule recurring re-scoring with `bigquery-mlops`."
+        ),
+        prerequisites=(
+            "`AI.FORECAST`, `AI.EVALUATE`, `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, "
+            "`ML.FORECAST`, `ML.EXPLAIN_FORECAST`, and `ML.METRICS` run on standard "
+            "on-demand BigQuery with no Cloud Resource Connection and no Enterprise "
+            "reservation; `INFORMATION_SCHEMA.JOBS.gen_ai_stats` requires "
+            "`bigquery.jobs.listAll` (or `JOBS_BY_USER`)."
+        ),
+        next_steps=[
+            (
+                "Read walkthroughs `skills/bigquery-ai/narrative/timesfm_backtesting.md` "
+                "and `skills/bigquery-ml/narrative/arima_backtesting.md`"
+            ),
+            (
+                "Inspect `skills/bigquery-ai/reference/predictive-ai.md`, "
+                "`skills/bigquery-ml/reference/unsupervised-and-specialized.md`, and "
+                "`skills/bigquery-mlops/reference/monitoring-drift-and-evaluation.md`"
+            ),
+            (
+                "Run `bigquery-data-science lookup AI.FORECAST`, "
+                "`bigquery-data-science lookup ARIMA_PLUS_XREG`, and "
+                "`bigquery-data-science lookup ML.METRICS`"
+            ),
+        ],
+    )
+
+
 def triage_task(
     query: str,
     skills_dir: Path | None = None,
@@ -1834,6 +1927,9 @@ def triage_task(
                 ),
             ],
         )
+
+    if is_forecasting_backtest_query(text):
+        return _triage_forecasting_backtesting(query, text)
 
     if _matches_any(text, _DECOMPOSITION_KEYWORDS):
         return TriageResult(
@@ -2384,6 +2480,7 @@ _WALKTHROUGH_ALIASES: Mapping[str, str] = MappingProxyType(
         "embedding_feature_store": "unstructured_feature_store",
         "empty_array_wipe": "unstructured_feature_store",
         "array_ignore_feature_nulls": "unstructured_feature_store",
+        **FORECASTING_WALKTHROUGH_ALIASES,
     }
 )
 
@@ -2687,14 +2784,6 @@ _TABFM_ENSEMBLES_MAX = 32
 _TABFM_ENSEMBLES_DEFAULT = 4
 _MODEL_ARG_RE = re.compile(
     r"\bmodel\s*(?:=>|=)",
-    re.IGNORECASE,
-)
-_TIMESFM_EVALUATE_ARG_RE = re.compile(
-    r"\b(?:horizon|data_col|timestamp_col|id_cols|context_window)\s*(?:=>|=)",
-    re.IGNORECASE,
-)
-_TIMESFM_MODEL_PIN_RE = re.compile(
-    r"\bmodel\s*(?:=>|=)\s*['\"]\s*TimesFM\b",
     re.IGNORECASE,
 )
 _TABFM_1_0_PIN_RE = re.compile(
@@ -3059,14 +3148,6 @@ def _check_tabfm_call(
     return call_findings
 
 
-def _is_timesfm_evaluate_call(top_raw_args: str, top_masked_args: str) -> bool:
-    """Return True when an AI.EVALUATE call targets the TimesFM forecasting branch."""
-    return (
-        _TIMESFM_EVALUATE_ARG_RE.search(top_masked_args) is not None
-        or _TIMESFM_MODEL_PIN_RE.search(top_raw_args) is not None
-    )
-
-
 def _review_tabfm_calls(
     uncommented: str,
     masked: str,
@@ -3088,7 +3169,7 @@ def _review_tabfm_calls(
     tabfm_evaluate_calls = [
         (top_raw_args, top_masked_args)
         for top_raw_args, top_masked_args in evaluate_calls
-        if not _is_timesfm_evaluate_call(top_raw_args, top_masked_args)
+        if not is_forecast_evaluate_call(top_raw_args, top_masked_args)
     ]
 
     call_entries = [
@@ -3892,6 +3973,21 @@ def review_sql(
         )
 
     findings.extend(_review_tabfm_calls(uncommented, masked, detected))
+    findings.extend(
+        ReviewFinding(
+            severity=item.severity,
+            rule=item.rule,
+            message=item.message,
+            remediation=item.remediation,
+        )
+        for item in review_forecasting_sql(
+            masked,
+            detected,
+            lambda function_name: _iter_top_level_call_arg_pairs(
+                uncommented, masked, function_name
+            ),
+        )
+    )
 
     if "AI.PREDICT" in detected:
         findings.append(

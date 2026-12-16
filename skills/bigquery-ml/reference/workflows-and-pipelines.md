@@ -14,6 +14,7 @@ A single `CREATE MODEL` is rarely the whole task. Two layers build on the model 
 |---|---|---|
 | `regression_based_forecasting` | `LINEAR_REG`, `BOOSTED_TREE_REGRESSOR` | Forecast via lag/lead feature engineering instead of a native time-series model — a legitimate alternative to `ARIMA_PLUS` when you want a single model shared across many series or need arbitrary exogenous features. |
 | `hierarchical_forecasting` | `ARIMA_PLUS` | Compares `ARIMA_PLUS`'s native bottom-up reconciliation against a hand-rolled top-down disaggregation on a real 4-level hierarchy. |
+| `arima_backtesting` | `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, `ML.METRICS` | Multi-fold rolling-origin backtesting across 8 stores and 4 origins with reporting-lag embargoes (`trained_horizon = gap + H`), composite `time_series_id_col = ['series_id', 'fold_key']` training (`4.19x` faster, zero cross-fold leakage), and overlapping US holiday diagnostics. `ARIMA_PLUS_XREG` reaches `7.48%` Weighted Absolute Percentage Error (`+4.69` Forecast Value Added points over seasonal naive), and scale-aware out-of-fold calibration cuts holdout Winkler score `14.2%`. |
 | `embeddings_classification` | `BOOSTED_TREE_CLASSIFIER` + `AI.EMBED`/`VECTOR_SEARCH` | The two *simpler* baselines (direct multiclass classifier; zero-training `VECTOR_SEARCH` lookup) beat the more elaborate pairwise classifier on both accuracy and cost — don't reach for the fancier technique by default. |
 | `customer_segmentation` | `KMEANS` | The real content is RFM feature engineering, not `KMEANS` mechanics (see `unsupervised-and-specialized.md`). |
 | `churn_retention` | `BOOSTED_TREE_CLASSIFIER` | Order-history-lapse churn definition. Richer features move accuracy/recall/F1 a lot but barely move `roc_auc` — a real lesson that headline metrics can hide weak individual-level signal. |
@@ -86,6 +87,7 @@ Full extracted notebook walkthroughs live in this skill's `narrative/` folder:
 **Workflows:**
 - [`narrative/regression_based_forecasting.md`](../narrative/regression_based_forecasting.md) (source: `workflows/regression_based_forecasting/`)
 - [`narrative/hierarchical_forecasting.md`](../narrative/hierarchical_forecasting.md) (source: `workflows/hierarchical_forecasting/`)
+- [`narrative/arima_backtesting.md`](../narrative/arima_backtesting.md) (source: `workflows/arima_backtesting/`)
 - [`narrative/embeddings_classification.md`](../narrative/embeddings_classification.md) (source: `workflows/embeddings_classification/`)
 - [`narrative/customer_segmentation.md`](../narrative/customer_segmentation.md) (source: `workflows/customer_segmentation/`)
 - [`narrative/churn_retention.md`](../narrative/churn_retention.md) (source: `workflows/churn_retention/`)

@@ -26,6 +26,8 @@ An end-to-end time series analysis pipeline:
 
 **Related — describing a series rather than forecasting it:** the sibling `bigquery-ml` project's `bigquery-ml/functions/time_series` (`functions/time_series/`) covers `ML.TREND`, `ML.SEASONALITY` and `ML.DETECT_CHANGE_POINTS` — model-free TVFs that decompose history into trend and seasonal components and flag sustained structural shifts. They pair naturally with the anomaly detection in step 3: `AI.DETECT_ANOMALIES` finds individual off-baseline points, `ML.DETECT_CHANGE_POINTS` finds the windows where the level itself moved.
 
+**Related — multi-fold backtesting & interval calibration:** For multi-fold rolling-origin backtesting across reporting lags, lookahead leakage controls, Forecast Value Added (FVA) scorecards, and out-of-fold (OOF) prediction-interval calibration, see `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting).
+
 **Prerequisites:** `setup` (Setup guide) | `RESOURCES.md` (Function reference)
 
 ---

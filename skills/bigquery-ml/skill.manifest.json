@@ -6,8 +6,8 @@
     "feature_store.md": "functions/feature_store/feature_store.ipynb",
     "feature_store_workflow.md": "workflows/feature_store/feature_store.ipynb"
   },
-  "generated_date": "2026-12-08",
-  "source_commit": "0ff533b",
+  "generated_date": "2026-12-16",
+  "source_commit": "f9dc8a1",
   "reference_files": [
     "classification.md",
     "model-management.md",
@@ -114,6 +114,7 @@
   "narrative_files": [
     "airflow_with_kfp.md",
     "anomaly_fraud_detection.md",
+    "arima_backtesting.md",
     "arima_plus.md",
     "arima_plus_xreg.md",
     "autoencoder.md",

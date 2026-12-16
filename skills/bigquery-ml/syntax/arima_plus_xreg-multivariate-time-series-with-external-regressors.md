@@ -99,5 +99,7 @@ The covariates are defined implicitly by the `SELECT` list: any column other tha
 
 Several cross-model-type differences from plain `ARIMA_PLUS` were verified here: no `mean_absolute_scaled_error` in the metrics; `forecast_limit_lower_bound` is rejected outright rather than merely breaking `ML.EXPLAIN_FORECAST`; and `ML.FORECAST` / `ML.EXPLAIN_FORECAST` both strictly require the 3-argument covariate form. Note that multi-series XREG once required a workaround (one model per series via an `EXECUTE IMMEDIATE FOR..IN` loop or async client jobs) — `time_series_id_col` is GA for XREG now and a single model replaces it.
 
+- `bigquery-ml/workflows/arima_backtesting/` — multi-fold rolling-origin backtesting for `ARIMA_PLUS_XREG` across reporting-lag embargoes (`trained_horizon = gap + H`), composite `time_series_id_col = ['series_id', 'fold_key']` training (`4.16x` faster, zero cross-fold leakage verified in `ML.ARIMA_COEFFICIENTS`), model-free `ML.METRICS` parity, and scale-aware out-of-fold (OOF) prediction-interval calibration (`SE-Normalized` and `Relative-Scale` reducing holdout Winkler score by `14.2%` / `13.8%` over native `ML.FORECAST`).
+
 
 ---

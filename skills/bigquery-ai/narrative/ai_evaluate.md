@@ -19,7 +19,9 @@
 
 **Launch stage:** the TimesFM branch is GA, with the `TimesFM 3.0` model option in Preview. The TabFM branch is Preview per the 2026-08-31 BigQuery release note, though the reference page carries no Preview banner.
 
-**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection)
+**Multi-fold rolling-origin backtesting:** `AI.EVALUATE` scores a single univariate holdout split without prediction intervals or external covariates. When you need multi-fold rolling-origin evaluation across reporting lags, covariates, Forecast Value Added (FVA), and out-of-fold (OOF) prediction-interval calibration, call `AI.FORECAST` with composite series and fold IDs as shown in `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting).
+
+**Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection)
 
 **References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate) | `setup` (Setup guide)
 

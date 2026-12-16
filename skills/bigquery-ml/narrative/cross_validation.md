@@ -11,6 +11,8 @@ BigQuery ML has **no native k-fold cross-validation** — `CREATE MODEL`'s `data
 
 **Data:** [`bigquery-public-data.ml_datasets.ulb_fraud_detection`](https://console.cloud.google.com/marketplace/product/bigquery-public-datasets) — the same dataset as `anomaly_fraud_detection`, for direct continuity.
 
+**For time series data:** Hash-based k-fold leaks future observations across time; see `workflows/arima_backtesting` (ARIMA Rolling-Origin Backtesting) and `bigquery-ai/workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting) for temporal rolling-origin backtesting.
+
 **References:** `RESOURCES.md` (Full reference) | [CREATE MODEL docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create) | `setup` (Setup guide)
 
 ---

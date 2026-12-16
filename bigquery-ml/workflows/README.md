@@ -77,8 +77,9 @@ Work through [the individual model notebooks](../models/) and [model-free functi
 |----------|-------------------------|---------------|
 | [Regression-Based Forecasting](regression_based_forecasting/) | `LINEAR_REG`, `BOOSTED_TREE_REGRESSOR` · `ML.EVALUATE`, `ML.PREDICT` | Demand forecasting via calendar, lag, and direct multi-step (`LEAD`) features on Citi Bike ridership, comparing leaked, truncated, recursive, and direct horizons against `ARIMA_PLUS` |
 | [Hierarchical Forecasting](hierarchical_forecasting/) | `ARIMA_PLUS` · `ML.FORECAST`, `ML.EVALUATE` | Built-in bottom-up reconciliation (`hierarchical_time_series_cols`) vs. custom top-down forecast-proportion disaggregation across a 4-level `State → County → City → Store` retail hierarchy |
+| [ARIMA Rolling-Origin Backtesting](arima_backtesting/) | `ARIMA_PLUS`, `ARIMA_PLUS_XREG` · `ML.FORECAST`, `ML.EXPLAIN_FORECAST`, `ML.METRICS` | Multi-fold rolling-origin backtesting across 8 stores and 4 origins with reporting-lag embargoes, composite-ID training (`4.19x` faster, zero leakage), and overlapping US holiday diagnostics. `ARIMA_PLUS_XREG` reaches `7.48%` Weighted Absolute Percentage Error (`+4.69` Forecast Value Added points), and scale-aware out-of-fold calibration cuts holdout Winkler score `14.2%` |
 
-> **Cross-domain zero-shot forecasting:** See [`Time Series Intelligence`](../../bigquery-ai/workflows/time_series_intelligence/) in `bigquery-ai` for `TimesFM 2.5` and covariate-aware `TimesFM 3.0` forecasting, single-table anomaly detection with `STDDEV_POP` flatline quarantine, `AI.KEY_DRIVERS`, and typed `AI.AGG` executive briefs.
+> **Cross-domain zero-shot forecasting:** See [`Time Series Intelligence`](../../bigquery-ai/workflows/time_series_intelligence/) and [`TimesFM Rolling-Origin Backtesting`](../../bigquery-ai/workflows/timesfm_backtesting/) in `bigquery-ai` for `TimesFM 2.5` and covariate-aware `TimesFM 3.0` forecasting, single-query multi-fold backtesting on the identical 8-store panel, live `TimesFM-3.0` token metering, and typed `AI.AGG` readiness briefs.
 
 ### Causal inference and uplift
 
