@@ -49,9 +49,10 @@ To keep `bigquery-data-science` easy for humans to read and deterministic for ag
 2. **Simple Code & Simple English:**
    - **Python & SQL:** Prefer flat control flow, descriptive identifiers, named module-level constants instead of magic literals, full type annotations (`mypy --strict`), and small single-purpose functions. SQL scripts should use clear CTE stages and brief inline comments explaining *why* options are set.
    - **Prose:** Open every section with a plain-English summary (*what it does, when to use it, and what it requires*) before diving into syntax tables or edge cases. Prefer short sentences and comparison tables over dense paragraphs (see [Writing Style & Plain-English Guide](#writing-style--plain-english-guide)).
-3. **Vertical-First Mermaid Diagrams (`flowchart TD`):**
+3. **Vertical-First Mermaid Diagrams (`flowchart TD`, `.md` files only):**
    - Wide horizontal diagrams (`flowchart LR` or rows with 4+ nodes side-by-side) force GitHub and Markdown viewers to shrink the entire SVG to fit the page width, making node text tiny and hard to read.
    - Always orient the primary flow **vertically (`flowchart TD`)**, keep horizontal width to **at most 3 nodes per rank** (stacking larger sets into vertical `subgraph` blocks), wrap node labels at ~35–45 characters using `<br/>`, and quote labels containing parentheses or brackets (`id["Label (Detail)"]`).
+   - Keep ` ```mermaid ` blocks strictly in `.md` files (`README.md`, `PLANS.md`, `skills/*/reference/*.md`) — never inside `.ipynb` markdown cells, where GitHub and Colab notebook viewers render Mermaid source as raw text (enforced mechanically by `check-markdown`). Use native Markdown tables or numbered stage lists inside notebooks instead.
 4. **Clean Markdown, Mermaid & Table Compilation:**
    - Every Markdown file and notebook Markdown cell must render cleanly on GitHub: balanced code fences, valid GFM table delimiter rows with matching column counts across every row, no unescaped `|` characters inside table cells, and 100% resolved relative links and `#anchors`.
 

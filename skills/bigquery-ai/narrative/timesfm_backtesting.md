@@ -129,23 +129,13 @@ We define `4` contiguous `14`-day validation windows (`horizon = 14`, `step = 14
 - **Reporting-lag embargo (`gap = 3`):** In retail supply chains, store point-of-sale actuals often take `3` days to close and reconcile. Setting `cutoff_date = DATE_SUB(val_start, INTERVAL 1 + gap DAY)` shifts the last observed training day back by `3` days (`train_end + gap == val_start`, where `train_end = cutoff_date + 1`) while holding the `14` validation dates (`val_start..val_end`) identical. The model must then forecast `horizon = 14 + 3 = 17` steps ahead and discard the `3` embargo days before scoring.
 - **Untouched calibration holdout (`fold_id = 3`):** Inner folds `0, 1, 2` fit out-of-fold residual calibration quantiles in Step 5; `fold_id = 3` (`2026-02-11` through `2026-02-24`) stays strictly untouched to verify calibration honestly.
 
-```mermaid
-%%{init: {'flowchart': {'wrappingWidth': 360, 'nodeSpacing': 24, 'rankSpacing': 28}}}%%
-flowchart TD
-    PANEL["<b>1. Shared 8-Store x 420-Day Panel</b><br/>2025-01-01 to 2026-02-24 (3,360 rows)"]
-    PANEL --> INNER["<b>2. Inner Rolling Folds (0, 1, 2)</b><br/>2025-12-31 to 2026-02-10<br/>Score FVA + Fit OOF Calibration"]
-    PANEL --> HOLD["<b>3. Untouched Holdout (Fold 3)</b><br/>2026-02-11 to 2026-02-24<br/>Verify Raw vs. Calibrated 80% Intervals"]
-    INNER --> CAL["<b>4. SQL Empirical Residual Quantiles</b><br/>Per horizon band (h1-3, h4-7, h8-14)"]
-    CAL --> HOLD
-    CAL --> PROD["<b>5. Separate 100%-History Production Pass</b><br/>All 420 days -> Future 2026-02-25..03-10<br/>(Never ship a backtest fold)"]
-
-    classDef data fill:#E8F0FE,stroke:#4285F4,color:#174EA6
-    classDef eval fill:#FEF7E0,stroke:#F9AB00,color:#7A5A00
-    classDef prod fill:#E6F4EA,stroke:#34A853,color:#0D652D
-    class PANEL,CAL data
-    class INNER,HOLD eval
-    class PROD prod
-```
+| Fold | Role | Cutoff (`gap=0` / `gap=3`) | History (`gap=0` / `gap=3`) | Validation or Forecast Window |
+| --- | --- | --- | --- | --- |
+| `fold_id = 0` | Inner (FVA + OOF fit) | `2025-12-30` / `2025-12-27` | `364d` / `361d` | `2025-12-31` to `2026-01-13` (`14d`) |
+| `fold_id = 1` | Inner (FVA + OOF fit) | `2026-01-13` / `2026-01-10` | `378d` / `375d` | `2026-01-14` to `2026-01-27` (`14d`) |
+| `fold_id = 2` | Inner (FVA + OOF fit) | `2026-01-27` / `2026-01-24` | `392d` / `389d` | `2026-01-28` to `2026-02-10` (`14d`) |
+| `fold_id = 3` | Untouched calibration holdout | `2026-02-10` / `2026-02-07` | `406d` / `403d` | `2026-02-11` to `2026-02-24` (`14d`) |
+| **Production** | Separate `100%`-history pass | `2026-02-24` (full history) | `420d` | `2026-02-25` to `2026-03-10` (`14d` future) |
 
 ```python
 panel_sql = f'''

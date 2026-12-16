@@ -22,7 +22,7 @@ Follow [`CONTRIBUTING.md#writing-style--plain-english-guide`](CONTRIBUTING.md#wr
   - **Notebooks (`.ipynb` and Lens 4 `skills/*/narrative/*.md`):** Explain *why* a step exists before the code cell and interpret *what the live output means* right after, without re-reciting whole tables.
 - **Acronyms & plain naming:** Spell out *out-of-time* (`OOT`), *point-in-time* (`PIT`), *Expected Calibration Error* (`ECE`), *Jensen-Shannon divergence* (`JSD`), and *Precision-Recall AUC* (`PR-AUC`) on first use; write *per-transaction* instead of `per-tx`; replace `Arm A`/`Arm B` in READMEs and guides with plain descriptions.
 - **Calm, evidence-first tone:** Zero marketing hype, zero exclamation marks (`` `!` ``) in reader-facing prose, and zero internal build-phase labels (`Wave A`–`Wave D`) or draft/retraction history (`earlier draft`, `earlier version of this notebook`, `revised after retesting`) outside `PLANS.md` and `CHANGELOG.md`.
-- **Diagrams & Markdown:** Use vertical `flowchart TD` Mermaid diagrams (at most `3` parallel nodes per rank), quote node labels containing parentheses, and keep GFM tables and links 100% valid.
+- **Diagrams & Markdown:** Use vertical `flowchart TD` Mermaid diagrams (at most `3` parallel nodes per rank, quoting node labels with parentheses) in `.md` files only — never place ` ```mermaid ` blocks inside `.ipynb` markdown cells, where GitHub and Colab render them as raw text (use native Markdown tables/lists in notebooks; enforced by `check-markdown`). Keep GFM tables and links 100% valid.
 
 ## 2. Notebook Discipline
 

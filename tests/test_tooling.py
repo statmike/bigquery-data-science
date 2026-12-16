@@ -1805,3 +1805,41 @@ def test_markdown_prose_style_guardrails_reject_leaks_exclamations_and_bloated_r
             for iss in row_issues
         ), f"Expected row-budget finding for {domain}, got {row_issues}"
     assert main(["check-markdown", "--repo-root", str(row_repo)]) == 1
+
+    # Guardrail D: Disallow fenced ```mermaid blocks inside .ipynb markdown cells
+    # (GitHub's .ipynb previewer dumps raw Mermaid text and widens the viewport),
+    # while still allowing valid vertical flowchart TD Mermaid in .md files.
+    mermaid_repo = tmp_path / "mermaid_repo"
+    _write_clean_prose_fixture_repo(mermaid_repo)
+    (mermaid_repo / "README.md").write_text(
+        "# Clean Repo\n\n"
+        "Plain English overview.\n\n"
+        "```mermaid\n"
+        "flowchart TD\n"
+        "    A[Start] --> B[End]\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    assert check_markdown_files(mermaid_repo) == []
+
+    mermaid_nb = mermaid_repo / "bigquery-ml" / "workflows" / "demo" / "demo.ipynb"
+    mermaid_nb_data = json.loads(mermaid_nb.read_text(encoding="utf-8"))
+    mermaid_nb_data["cells"][0]["source"].extend(
+        [
+            "\n",
+            "```mermaid\n",
+            "flowchart TD\n",
+            "    A[Start] --> B[End]\n",
+            "```\n",
+        ]
+    )
+    mermaid_nb.write_text(json.dumps(mermaid_nb_data), encoding="utf-8")
+
+    mermaid_issues = check_markdown_files(mermaid_repo)
+    assert any(
+        iss.startswith("bigquery-ml/workflows/demo/demo.ipynb#cell-0:")
+        and "mermaid" in iss.lower()
+        and ".ipynb" in iss
+        for iss in mermaid_issues
+    ), f"Expected .ipynb mermaid finding, got {mermaid_issues}"
+    assert main(["check-markdown", "--repo-root", str(mermaid_repo)]) == 1

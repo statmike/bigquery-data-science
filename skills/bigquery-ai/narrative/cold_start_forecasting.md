@@ -6,35 +6,6 @@ Standard forecasting pipelines fail silently on two everyday retail catalog real
 
 This workflow solves both traps end-to-end inside BigQuery SQL. A reusable pre-flight query classifies every SKU using Syntetos-Boylan Classification (SBC) — Average Demand Interval (ADI) and Squared Coefficient of Variation (CV²) — while quarantining flatline and cold-start series. For newly launched SKUs, built-in `AI.EMBED` (`embeddinggemma-300m`, zero billed AI tokens) and `VECTOR_SEARCH` retrieve the top-`3` semantically matched mature donors to transfer weekly seasonality on Day `0`, blend observed launch levels via Empirical-Bayes shrinkage on Day `7`, and warm-start covariate-aware `AI.FORECAST` (`TimesFM 3.0`) with `80%` prediction intervals.
 
-```mermaid
-%%{init: {'flowchart': {'wrappingWidth': 360, 'nodeSpacing': 24, 'rankSpacing': 28}}}%%
-flowchart TD
-    CAT["<b>1. 24-SKU Catalog &amp; Sales</b><br/>20 mature (180d) + 4 launches (7d obs / 21d holdout)"]
-    SBC["<b>2. SQL Pre-Flight Router</b><br/>active_days &lt; 14, STDDEV_POP = 0, ADI &amp; CV2"]
-    CAT --> SBC
-
-    FLAT["<b>Quarantine: Flatline</b><br/>All-zero or constant allocation<br/>(Exclude from donor pool)"]
-    MAT["<b>Mature Active (18 SKUs)</b><br/>Smooth &amp; Erratic -> Forecasting<br/>Intermittent &amp; Lumpy -> WAPE/MASE"]
-    COLD["<b>Cold-Start (&lt; 14d, 4 SKUs)</b><br/>AI.EMBED (embeddinggemma-300m)<br/>+ VECTOR_SEARCH top-3 donors"]
-
-    SBC --> FLAT
-    SBC --> MAT
-    SBC --> COLD
-
-    MAT -->|"18 active mature donors"| COLD
-    COLD --> COMP["<b>3. 4-Way Launch Evaluation (Days 8-28)</b><br/>Flat Mean vs. Day-0 Donor vs. Day-7 EB<br/>vs. Warm-Start TimesFM 3.0 + Covariate"]
-    COMP --> MATRIX["<b>4. Operational Routing Matrix</b><br/>WAPE, MASE, Bias, ML.METRICS &amp; Cleanup"]
-
-    classDef data fill:#E8F0FE,stroke:#4285F4,color:#174EA6
-    classDef warn fill:#FCE8E6,stroke:#EA4335,color:#A50E0E
-    classDef ai fill:#E6F4EA,stroke:#34A853,color:#0D652D
-    classDef eval fill:#FEF7E0,stroke:#F9AB00,color:#7A5A00
-    class CAT,SBC data
-    class FLAT warn
-    class COLD,MAT ai
-    class COMP,MATRIX eval
-```
-
 ### Compared cold-start forecasting methods
 
 All approaches evaluated on held-out launch days `8` through `28` are introduced once below and referenced by their short names throughout this notebook:
@@ -44,7 +15,7 @@ All approaches evaluated on held-out launch days `8` through `28` are introduced
 | **Flat Launch Mean** | Days `1–7` | Constant average of each launch SKU's first `7` observed days | Point only; `0` AI tokens (pure SQL) |
 | **Day-0 Semantic Donor Transfer** | `0` days | Inverse-distance-weighted raw daily demand of top-`3` mature donors matched via `AI.EMBED` + `VECTOR_SEARCH` | Point only; `0` AI tokens (`embeddinggemma-300m` runs on BigQuery slots) |
 | **Day-7 Empirical-Bayes Donor Scale** | Days `1–7` | Multiplies the top-`3` donors' normalized `donor_seasonal_index` by a shrunk Day-`1–7` level ratio `(n * obs_mean + k * donor_mean) / (n + k)` | Point only; `0` AI tokens (pure SQL) |
-| **TimesFM 3.0 + Donor Covariate** | Days `1–7` + `56d` donor warm-start | `AI.FORECAST(..., model => 'TimesFM 3.0', future_covariate_cols => ['donor_seasonal_index'])` warm-started with `56` days of winsorized, level-aligned donor history | Native `80%` prediction intervals; meters `TimesFM-3.0` tokens in `gen_ai_stats` |
+| **TimesFM 3.0 + Donor Covariate** | Days `1–7` + `56d` donor warm-start | `AI.FORECAST` (`TimesFM 3.0`, `future_covariate_cols`) warm-started with `56` days of winsorized, level-aligned donor history | Native `80%` prediction intervals; meters `TimesFM-3.0` tokens in `gen_ai_stats` |
 | **TimesFM 3.0 (Raw 7d Audit)** | Days `1–7` only | Identical `AI.FORECAST` call without donor warm-start history; diagnostic proving why `< 14`-day series must be warm-started | Native `80%` intervals; meters `TimesFM-3.0` tokens in `gen_ai_stats` |
 
 ### Walkthrough stages

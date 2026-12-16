@@ -6,17 +6,6 @@ Production demand and commercial planning break vanilla time-series models in th
 
 This workflow solves all three constraints using **pure BigQuery SQL modeling** with `ARIMA_PLUS`, `ARIMA_PLUS_XREG`, SQL window functions, and model-free `ML.METRICS` — with no external Python forecasting libraries required.
 
-```mermaid
-%%{init: {'flowchart': {'wrappingWidth': 360, 'nodeSpacing': 24, 'rankSpacing': 28}}}%%
-flowchart TD
-    DATA["1. Deterministic SQL Time-Series Tables<br/>(Demand + Weather + Holidays · 4-Channel Shares)"] --> S1["2a. Deterministic SQL Regressors<br/>(Holiday Ramps · Fourier · HDD / CDD)<br/>ARIMA_PLUS vs ARIMA_PLUS_XREG"]
-    DATA --> S2["2b. Temporal Reconciliation (THieF)<br/>(Daily k=1 · Weekly k=7 · 4-Week k=28)<br/>Closed-Form Structural WLS in SQL"]
-    DATA --> S3["2c. Compositional Share Forecasting<br/>(CLR Transform -> ARIMA_PLUS -> Softmax)<br/>Exact 100% Sum & Strict (0, 100) Bounds"]
-    S1 --> EVAL["3. Holdout Verification & Decision Guide<br/>(WAPE · MAE · RMSE · ML.METRICS · Parity Checks)"]
-    S2 --> EVAL
-    S3 --> EVAL
-```
-
 ### Methods compared in this workflow
 
 All patterns and model variants are introduced once below and referenced by their short names throughout the notebook:
@@ -27,7 +16,7 @@ All patterns and model variants are introduced once below and referenced by thei
 | `ARIMA_PLUS_XREG` | Multivariate `ARIMA_PLUS_XREG` with reusable feature view | Nonlinear weather load and moving-holiday build-up ramps | Heating Degree Days (`HDD`), Cooling Degree Days (`CDD`), Fourier harmonics, and lead/lag ramps |
 | `THieF WLS` | Three independent `ARIMA_PLUS` cadences plus Structural Weighted Least Squares (`WLS`) | Daily sums disagreeing with weekly and 4-week `S&OP` rollups | Cutoff-aligned `(1, 7, 28)` buckets reconciled via `SUM() OVER` window functions |
 | `Raw Independent` | Multi-series `ARIMA_PLUS` on raw `share_pct` | None (unconstrained baseline) | Independent channel forecasts that drift off `100%` and can cross `0%` |
-| `CLR Softmax` | Multi-series `ARIMA_PLUS` on Centered Log-Ratio (`CLR`) values plus softmax closure | Simplex sum-to-`100%` and strict `(0, 100)` share bounds | `LN(share) - AVG(LN(share)) OVER` at train time; `EXP(z) / SUM(EXP(z)) OVER` at forecast time |
+| `CLR Softmax` | Multi-series `ARIMA_PLUS` on Centered Log-Ratio (`CLR`) values plus softmax closure | Simplex sum-to-`100%` and strict `(0, 100)` share bounds | `LN(share) - AVG(LN(share))` at train time; `EXP(z) / SUM(EXP(z))` softmax closure at forecast time |
 
 ### Workflow map
 
