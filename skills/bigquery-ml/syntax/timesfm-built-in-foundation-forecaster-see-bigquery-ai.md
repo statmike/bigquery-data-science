@@ -17,7 +17,7 @@
 |---|---|---|
 | Zero-training forecast, no `CREATE MODEL` | TimesFM via `AI.FORECAST` → cross-link out | foundation model; `AI.*` family |
 | Trained univariate model, full `ML.*` lifecycle + explainability | `ARIMA_PLUS` | supports `ML.FORECAST`, `ML.EVALUATE`, `ML.EXPLAIN_FORECAST`, `ML.DETECT_ANOMALIES` |
-| Trained model with external regressors (covariates) | `ARIMA_PLUS_XREG` | adds side features to the ARIMA_PLUS workflow. The zero-training counterpart is `AI.FORECAST` with `model => 'TimesFM 3.0'` (Preview): same idea, no training, no `ML.EXPLAIN_FORECAST`-style per-regressor attribution, no custom holidays, horizon capped at 1,024 and context at 2,048 points, and the future covariates must be supplied as input rows with the target NULL |
+| Trained model with external regressors (covariates) | `ARIMA_PLUS_XREG` | adds linear side features to the `ARIMA_PLUS` workflow (all training regressors must be supplied in `future_xreg`; no `HIERARCHICAL_TIME_SERIES_COLS`). The zero-training counterpart is `AI.FORECAST` with `model => 'TimesFM 3.0'` (Preview): no training, no `ML.EXPLAIN_FORECAST`-style per-regressor attribution, no custom holidays, `horizon` up to `10,000` and integer `context_window` in `[64, 14336]` (omitted uses all available points up to `14,336`), plus native `past_covariate_cols` alongside `future_covariate_cols` (requiring `target_cols` and `past_covariate_cols` set to `NULL` on future rows) |
 
 **documentation:**
 - End-to-end forecasting journey: <https://docs.cloud.google.com/bigquery/docs/e2e-journey-forecast>

@@ -107,6 +107,8 @@ Before training any model, we generate `workflow_tsf_demand` — `758` daily obs
 - **Moving-holiday lead and lag ramps:** Commercial demand builds over the `5` days before major fixed and moving holidays (Thanksgiving, Year-End, Easter, Memorial Day, Independence Day, and Labor Day) and dips for `2` days afterward. Computing `pre_holiday_ramp` (`0.2` to `1.0` build-up plus `0.6` on holiday day) and `post_holiday_dip` (`1.0` then `0.5`) from a holiday lookup table lets one SQL view handle moving dates across years cleanly.
 - **Annual Fourier harmonics:** Two sine/cosine pairs (`sin_annual_1`, `cos_annual_1`, `sin_annual_2`, `cos_annual_2`) represent smooth yearly baseline cycles with just four deterministic columns.
 
+> **Production weather & `NULL` regressor guardrails:** Both `ARIMA_PLUS_XREG` and `TimesFM 3.0` treat externally forecasted weather covariates as exact known truth, so backtest production weather pipelines with historical as-of-origin forecast vintages (and Out-of-Fold (`OOF`) interval calibration) rather than realized temperatures. Guard future regressor tables against `NULL` values or omitted dates too — `ARIMA_PLUS_XREG` silently substitutes model-wide training means for `NULL` or omitted numeric regressors (`0.0` reference weight for categoricals) with zero error and unchanged interval widths (verified in `models/arima_plus_xreg/arima_plus_xreg.ipynb` (`arima_plus_xreg.ipynb`)).
+
 ```python
 client.query(f"""
 CREATE OR REPLACE TABLE `{PROJECT_ID}.{DATASET_ID}.{PREFIX}holidays` AS

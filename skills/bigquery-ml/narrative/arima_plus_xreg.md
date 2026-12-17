@@ -4,7 +4,7 @@
 
 Train a **multivariate time series forecasting** model with `CREATE MODEL` (model_type = `ARIMA_PLUS_XREG`) — `ARIMA_PLUS` plus linear external regressors (covariates). Internally it fits a linear regression on the supplied covariates and models the residuals with the full `ARIMA_PLUS` pipeline. Every selected column that is NOT the timestamp/data/id column becomes a covariate implicitly.
 
-**Lifecycle:** `CREATE MODEL` → `ML.ARIMA_EVALUATE` → `ML.FEATURE_INFO` / `ML.TRAINING_INFO` → `ML.EVALUATE` → `ML.FORECAST` (covariates required) → `ML.EXPLAIN_FORECAST` (+ per-regressor attribution) → `ML.ARIMA_COEFFICIENTS` (+ regression weights) → `ML.HOLIDAY_INFO` → `ML.DETECT_ANOMALIES` → additional options
+**Lifecycle:** `CREATE MODEL` → `ML.ARIMA_EVALUATE` → `ML.FEATURE_INFO` / `ML.TRAINING_INFO` → `ML.EVALUATE` → `ML.FORECAST` (covariates required) → `ML.EXPLAIN_FORECAST` (+ per-regressor attribution) → `ML.ARIMA_COEFFICIENTS` (+ regression weights) → `ML.HOLIDAY_INFO` → `ML.DETECT_ANOMALIES` → additional options → horizon `NULL` & covariate handling
 
 **Twelfth model type in the project, second in Phase 4 (time series).**
 
@@ -13,7 +13,7 @@ Train a **multivariate time series forecasting** model with `CREATE MODEL` (mode
 - Covariate values are known/available for the forecast horizon (required at forecast time — see Step 6).
 - You want ARIMA_PLUS automation (holidays, seasonality, anomaly handling) but with explanatory regressors and per-regressor attribution.
 
-**The zero-training alternative now takes covariates too.** The sibling project's `bigquery-ai/functions/ai_forecast` (`AI.FORECAST`) with `model => 'TimesFM 3.0'` (Preview) accepts `past_covariate_cols` and `future_covariate_cols` with no `CREATE MODEL` step. What this model still offers that it does not: `ML.EXPLAIN_FORECAST`'s per-regressor attribution and `ML.ARIMA_COEFFICIENTS`' regression weights, custom holidays, a horizon beyond 1,024 steps, and GA status.
+**Zero-training alternative (`TimesFM 3.0`):** The sibling `bigquery-ai/functions/ai_forecast` (`AI.FORECAST`) notebook with `model => 'TimesFM 3.0'` (Preview) accepts `horizon` in `[1, 10000]`, integer `context_window` in `[64, 14336]`, `future_covariate_cols`, and native `past_covariate_cols` with no `CREATE MODEL` step. Choose `ARIMA_PLUS_XREG` when you need per-regressor attribution via `ML.EXPLAIN_FORECAST`, explicit regression weights via `ML.ARIMA_COEFFICIENTS`, custom holidays, or General Availability (GA) status (for spatial hierarchies with `hierarchical_time_series_cols`, use univariate `models/arima_plus` (`ARIMA_PLUS`)). See Step 12 for how `ARIMA_PLUS_XREG` and `TimesFM 3.0` differ on missing future covariates and past-only drivers.
 
 **Modernized from the old repo notebook:** it predates GA multi-series support for this model type and works around it with an `EXECUTE IMMEDIATE` loop / async Python jobs. This notebook uses native `time_series_id_col` directly (Step 2) — the same approach as `models/arima_plus` (`models/arima_plus/`).
 
@@ -21,7 +21,7 @@ Train a **multivariate time series forecasting** model with `CREATE MODEL` (mode
 
 **Featured in:** `workflows/arima_backtesting` (ARIMA Rolling-Origin Backtesting) — benchmarks covariate-driven `ARIMA_PLUS_XREG` across rolling origins, embargoed reporting lags, and out-of-fold prediction-interval calibration | `workflows/temporal_and_share_forecasting` (Temporal Reconciliation, Weather Regressors & Market-Share Forecasting) — pairs deterministic Heating and Cooling Degree Days (`HDD`/`CDD`), Fourier harmonics, and moving-holiday lead/lag ramps with `ARIMA_PLUS_XREG`.
 
-**References:** `RESOURCES.md` (Full reference) | [CREATE MODEL (multivariate time series) docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create-multivariate-time-series) | `setup` (Setup guide)
+**References:** `RESOURCES.md` (Full reference) | [CREATE MODEL (multivariate time series) docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create-multivariate-time-series) | [GAP_FILL docs](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) | `setup` (Setup guide)
 
 ---
 ## Setup
@@ -440,6 +440,162 @@ try:
 except Exception as e:
     print(f'forecast_limit_lower_bound failed as expected for ARIMA_PLUS_XREG:\n{e}')
 ```
+
+---
+## Step 12 — Horizon `NULL` regressors, omitted future rows & covariate comparison with `TimesFM 3.0`
+
+In production pipelines, future covariate tables rarely arrive spotless. An external weather forecast feed can drop a single day, a calendar join can omit a future date row, or a strong historical driver (such as observed customer foot traffic) may only exist in the past and never be available over the forecast horizon.
+
+Before relying on `ARIMA_PLUS_XREG` in production, it helps to verify what `ML.FORECAST` and `ML.EXPLAIN_FORECAST` actually do when a future regressor is `NULL` or a future date row is missing. The cell below reuses the already-trained `arima_xreg_multi` model on `Pershing Square North` for Saturday `2018-05-05` — a weekend day where the actual subscriber share (`pct_subscriber = 0.6916`) sits well below the model-wide training mean (`0.9095`) — across four scenarios:
+
+1. **Clean `TEST` covariates** (all three future regressors supplied).
+2. **`NULL` `pct_subscriber`** on `2018-05-05` only.
+3. **Manual substitution** of the model-wide `TRAIN` mean for `pct_subscriber` (`AVG(pct_subscriber)` across all training rows, matching `ML.FEATURE_INFO`).
+4. **Omitted `2018-05-05` row** removed completely from the future-covariates subquery.
+
+```python
+query = f"""
+WITH
+train_global_means AS (
+  SELECT AVG(pct_subscriber) AS mean_pct_subscriber
+  FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips`
+  WHERE splits = 'TRAIN'
+),
+scenarios_forecast AS (
+  SELECT '1. Clean TEST covariates' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+
+  UNION ALL
+
+  SELECT '2. NULL pct_subscriber on 2018-05-05' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration,
+            IF(start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'), NULL, pct_subscriber) AS pct_subscriber,
+            ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+
+  UNION ALL
+
+  SELECT '3. Manual TRAIN mean for pct_subscriber' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT t.start_station_name, t.date, t.avg_tripduration,
+            IF(t.start_station_name = 'Pershing Square North' AND t.date = DATE('2018-05-05'), m.mean_pct_subscriber, t.pct_subscriber) AS pct_subscriber,
+            t.ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips` AS t
+     CROSS JOIN train_global_means AS m
+     WHERE t.splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+
+  UNION ALL
+
+  SELECT '4. Omitted 2018-05-05 future row' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips`
+     WHERE splits = 'TEST' AND NOT (start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'))))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+),
+scenarios_explain AS (
+  SELECT '1. Clean TEST covariates' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+
+  UNION ALL
+
+  SELECT '2. NULL pct_subscriber on 2018-05-05' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration,
+            IF(start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'), NULL, pct_subscriber) AS pct_subscriber,
+            ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+
+  UNION ALL
+
+  SELECT '3. Manual TRAIN mean for pct_subscriber' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT t.start_station_name, t.date, t.avg_tripduration,
+            IF(t.start_station_name = 'Pershing Square North' AND t.date = DATE('2018-05-05'), m.mean_pct_subscriber, t.pct_subscriber) AS pct_subscriber,
+            t.ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips` AS t
+     CROSS JOIN train_global_means AS m
+     WHERE t.splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+
+  UNION ALL
+
+  SELECT '4. Omitted 2018-05-05 future row' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `{PROJECT_ID}.{DATASET_ID}.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips`
+     WHERE splits = 'TEST' AND NOT (start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'))))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+)
+SELECT
+  f.scenario,
+  ROUND(f.forecast_value, 4) AS forecast_value,
+  ROUND(f.pi_width_90, 4) AS prediction_interval_width,
+  ROUND(e.attribution_pct_subscriber, 4) AS attribution_pct_subscriber,
+  ROUND(e.attribution_avg_tripduration, 4) AS attribution_avg_tripduration,
+  ROUND(e.attribution_ratio_gender, 4) AS attribution_ratio_gender
+FROM scenarios_forecast AS f
+JOIN scenarios_explain AS e USING (scenario)
+ORDER BY f.scenario
+"""
+
+context = client.query(f"""
+SELECT
+  ROUND((SELECT pct_subscriber FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips`
+         WHERE start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05')), 4) AS test_pct_subscriber,
+  ROUND((SELECT AVG(pct_subscriber) FROM `{PROJECT_ID}.{DATASET_ID}.arima_xreg_trips`
+         WHERE splits = 'TRAIN'), 4) AS train_global_mean_pct_subscriber
+""").to_dataframe().iloc[0]
+print(
+    f"Pershing Square North 2018-05-05 pct_subscriber = {context['test_pct_subscriber']:.4f} "
+    f"vs. model-wide TRAIN mean = {context['train_global_mean_pct_subscriber']:.4f}"
+)
+
+horizon_null_comparison = client.query(query).to_dataframe()
+horizon_null_comparison
+```
+
+**What the output proves (empirically verified live against BigQuery):**
+
+- **Numeric `NULL` future regressors silently fall back to the model-wide training mean.** Setting `pct_subscriber` to `NULL` on Saturday `2018-05-05` produces `forecast_value = 415.8676` and `attribution_pct_subscriber = 1095.8987`, matching manual substitution of the model-wide `TRAIN` mean (`0.9095`, reported in `ML.FEATURE_INFO`) to four decimal places. Compared with the clean `TEST` forecast (`153.3135`, `attribution_pct_subscriber = 833.3447`), a single missing value shifts the day's forecast by `+262.55` trips with zero warning and an unchanged `90%` `prediction_interval_width` (`224.0553`).
+- **Omitted future date rows still emit a forecast with every regressor silently imputed.** Removing the `2018-05-05` row from the future-covariates subquery does not raise an error or shorten the 28-day horizon. `ML.FORECAST` still outputs `2018-05-05` at `forecast_value = 431.2500` (with the same `224.0553` interval width) by imputing all three regressors to their model-wide `TRAIN` means (`attribution_pct_subscriber = 1095.8987`, `attribution_avg_tripduration` shifts from `77.2744` to `67.2804`, and `attribution_ratio_gender` shifts from `135.6368` to `161.0132`). For categorical (`STRING`) regressors, empirically verified behavior is analogous: a `NULL` or unseen future category silently receives `0.0` weight (the model's reference level) with no warning.
+- **Leading and trailing `NULL` target rows in `CREATE MODEL` are trimmed.** Just like plain `ARIMA_PLUS`, `ARIMA_PLUS_XREG` trims leading and trailing `NULL` target observations during training so the horizon starts immediately after the last non-null timestamp. That is the opposite of `AI.FORECAST` (`TimesFM 2.5` and `3.0`), which backward flat-fills leading `NULL`s and forward flat-fills trailing `NULL`s.
+- **Covariate contrast with `TimesFM 3.0` (`AI.FORECAST`) and externally forecasted drivers:** Unlike `TimesFM 3.0`, which accepts native `past_covariate_cols` (co-forecasted internally for signals that only exist in history), `ARIMA_PLUS_XREG` requires every training regressor to be known or externally forecasted in `future_xreg`. Whenever a regressor itself comes from an external forecast (such as weather), both models treat those supplied values as exact truth rather than uncertain estimates, so backtest external drivers with historical as-of-origin forecast vintages and calibrate intervals on out-of-fold (`OOF`) residuals (see `workflows/arima_backtesting` (`workflows/arima_backtesting/`) and `workflows/temporal_and_share_forecasting` (`workflows/temporal_and_share_forecasting/`)).
+
+| Behavior | `ARIMA_PLUS_XREG` (`ML.FORECAST`) | `AI.FORECAST` (`TimesFM 3.0`) |
+| :--- | :--- | :--- |
+| **Leading / trailing `NULL` target in history** | Trimmed (forecast begins after last non-null timestamp) | Backward / forward flat-filled (trailing `NULL`s inject a plateau) |
+| **Interior `NULL` future covariate** | Silently replaced with model-wide `TRAIN` mean (or `0.0` reference weight for `STRING`); interval width unchanged | Linearly interpolated across interior horizon gaps |
+| **Omitted future row or trailing `NULL` covariate** | Still emits date with every regressor imputed to model-wide `TRAIN` mean (zero warning) | Trailing `NULL`s or short future table silently truncate the returned horizon |
+| **Past-only historical drivers** | Not supported natively (every training regressor must appear in `future_xreg`) | Supported natively via `past_covariate_cols` (co-forecasted internally) |
+
+**Recommended upstream SQL preparation:** Treat default imputation as a fail-safe rather than a data-cleaning pipeline. Prepare both training and future-covariate tables explicitly with BigQuery's [`GAP_FILL`](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) function using column-specific rules (`'linear'` for continuous telemetry, `'locf'` for last observation carried forward on step-wise prices, or `'null'` paired with `COALESCE` for zero-demand closure days), and run explicit `NOT NULL` assertions (`COUNTIF(col IS NULL) = 0`) before calling `ML.FORECAST`.
 
 ---
 ## Examples — `%%bigquery` Magics

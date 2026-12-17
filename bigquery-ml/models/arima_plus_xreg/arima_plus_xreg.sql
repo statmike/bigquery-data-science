@@ -16,6 +16,7 @@
 -- Official docs:
 --   CREATE MODEL (multivariate time series): https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-create-multivariate-time-series
 --   ML.FORECAST: https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-forecast
+--   GAP_FILL: https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill
 --
 -- Gap handling differs three ways on this series' real Oct 2016 - Mar 2017
 -- outage: ARIMA_PLUS interpolates across it, ARIMA_PLUS_XREG returns NULL
@@ -223,3 +224,145 @@ OPTIONS(
 SELECT date, num_trips, avg_tripduration, pct_subscriber, ratio_gender
 FROM `PROJECT_ID.DATASET.arima_xreg_trips`
 WHERE start_station_name = 'Pershing Square North' AND splits = 'TRAIN';
+
+
+-- =============================================================================
+-- Example 12: Horizon NULL regressors, omitted future rows, and SQL preparation
+-- =============================================================================
+-- GOTCHA (verified): in ML.FORECAST and ML.EXPLAIN_FORECAST, a NULL numeric
+-- future regressor silently falls back to its model-wide TRAIN mean (matching
+-- ML.FEATURE_INFO) with zero warning and unchanged prediction interval width.
+-- Omitting a future date row still emits that date with EVERY regressor
+-- imputed to its model-wide TRAIN mean (for categorical STRING regressors,
+-- NULL or unseen levels take 0.0 reference-level weight). Leading and trailing
+-- NULL target rows are trimmed in CREATE MODEL (same as ARIMA_PLUS, opposite
+-- to AI.FORECAST). Unlike TimesFM 3.0's native past_covariate_cols, every
+-- training regressor must be known or externally forecasted in future_xreg.
+WITH
+train_global_means AS (
+  SELECT AVG(pct_subscriber) AS mean_pct_subscriber
+  FROM `PROJECT_ID.DATASET.arima_xreg_trips`
+  WHERE splits = 'TRAIN'
+),
+scenarios_forecast AS (
+  SELECT '1. Clean TEST covariates' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+  UNION ALL
+  SELECT '2. NULL pct_subscriber on 2018-05-05' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration,
+            IF(start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'), NULL, pct_subscriber) AS pct_subscriber,
+            ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+  UNION ALL
+  SELECT '3. Manual TRAIN mean for pct_subscriber' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT t.start_station_name, t.date, t.avg_tripduration,
+            IF(t.start_station_name = 'Pershing Square North' AND t.date = DATE('2018-05-05'), m.mean_pct_subscriber, t.pct_subscriber) AS pct_subscriber,
+            t.ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips` AS t
+     CROSS JOIN train_global_means AS m
+     WHERE t.splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+  UNION ALL
+  SELECT '4. Omitted 2018-05-05 future row' AS scenario, forecast_timestamp, forecast_value,
+         prediction_interval_upper_bound - prediction_interval_lower_bound AS pi_width_90
+  FROM ML.FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips`
+     WHERE splits = 'TEST' AND NOT (start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'))))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(forecast_timestamp) = DATE('2018-05-05')
+),
+scenarios_explain AS (
+  SELECT '1. Clean TEST covariates' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+  UNION ALL
+  SELECT '2. NULL pct_subscriber on 2018-05-05' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration,
+            IF(start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'), NULL, pct_subscriber) AS pct_subscriber,
+            ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips` WHERE splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+  UNION ALL
+  SELECT '3. Manual TRAIN mean for pct_subscriber' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT t.start_station_name, t.date, t.avg_tripduration,
+            IF(t.start_station_name = 'Pershing Square North' AND t.date = DATE('2018-05-05'), m.mean_pct_subscriber, t.pct_subscriber) AS pct_subscriber,
+            t.ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips` AS t
+     CROSS JOIN train_global_means AS m
+     WHERE t.splits = 'TEST'))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+  UNION ALL
+  SELECT '4. Omitted 2018-05-05 future row' AS scenario,
+         attribution_avg_tripduration, attribution_pct_subscriber, attribution_ratio_gender
+  FROM ML.EXPLAIN_FORECAST(MODEL `PROJECT_ID.DATASET.arima_xreg_multi`,
+    STRUCT(28 AS horizon, 0.9 AS confidence_level),
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips`
+     WHERE splits = 'TEST' AND NOT (start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'))))
+  WHERE start_station_name = 'Pershing Square North' AND DATE(time_series_timestamp) = DATE('2018-05-05')
+)
+SELECT
+  f.scenario,
+  ROUND(f.forecast_value, 4) AS forecast_value,
+  ROUND(f.pi_width_90, 4) AS prediction_interval_width,
+  ROUND(e.attribution_pct_subscriber, 4) AS attribution_pct_subscriber,
+  ROUND(e.attribution_avg_tripduration, 4) AS attribution_avg_tripduration,
+  ROUND(e.attribution_ratio_gender, 4) AS attribution_ratio_gender
+FROM scenarios_forecast AS f
+JOIN scenarios_explain AS e USING (scenario)
+ORDER BY f.scenario;
+
+-- Recommended upstream SQL preparation: repair missing future rows with
+-- column-specific GAP_FILL rules and audit for remaining NULLs before scoring.
+WITH prepped_future AS (
+  SELECT
+    start_station_name,
+    date,
+    avg_tripduration,
+    COALESCE(pct_subscriber, 0.0) AS pct_subscriber,
+    ratio_gender
+  FROM GAP_FILL(
+    (SELECT start_station_name, date, avg_tripduration, pct_subscriber, ratio_gender
+     FROM `PROJECT_ID.DATASET.arima_xreg_trips`
+     WHERE splits = 'TEST'
+       AND NOT (start_station_name = 'Pershing Square North' AND date = DATE('2018-05-05'))),
+    ts_column => 'date',
+    bucket_width => INTERVAL 1 DAY,
+    partitioning_columns => ['start_station_name'],
+    value_columns => [
+      ('avg_tripduration', 'linear'),
+      ('pct_subscriber', 'locf'),
+      ('ratio_gender', 'linear')
+    ]
+  )
+)
+SELECT
+  start_station_name,
+  COUNT(*) AS future_days,
+  COUNTIF(avg_tripduration IS NULL OR pct_subscriber IS NULL OR ratio_gender IS NULL) AS null_regressor_rows
+FROM prepped_future
+GROUP BY start_station_name
+ORDER BY start_station_name;

@@ -17,6 +17,11 @@
 --
 -- Full reference: ../../RESOURCES.md
 -- Official docs: https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-detect-anomalies
+-- GAP_FILL reference: https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill
+--
+-- Limits: target_last_n_points accepts [1, 10000] on both TimesFM 2.5 and 3.0;
+-- context_window uses power-of-two [64..15360] on 2.5 and any integer in
+-- [64, 14336] on 3.0 (omitted passes all available points up to 14,336 on 3.0).
 --
 -- Looking for sustained level shifts rather than individual outlying points?
 -- See ../../../bigquery-ml/functions/time_series/ -- ML.DETECT_CHANGE_POINTS finds
@@ -73,7 +78,7 @@ ORDER BY anomaly_probability DESC;
 -- Example 4: Single-table syntax — target_last_n_points & target_start_timestamp
 -- =============================================================================
 -- Pass a single combined table/query and split history vs target inline:
---   - target_last_n_points => N  ([1, 10000] on TimesFM 2.5; [1, 2048] on 3.0)
+--   - target_last_n_points => N  ([1, 10000] on both TimesFM 2.5 and 3.0)
 --   - target_start_timestamp => TIMESTAMP expression (e.g. rolling 7-day window)
 WITH combined AS (
   SELECT * FROM `PROJECT_ID.DATASET.ai_detect_anomalies_history`
@@ -165,3 +170,68 @@ FROM AI.DETECT_ANOMALIES(
   model => 'TimesFM 2.5'
 )
 ORDER BY sensor_id, time_series_timestamp;
+
+
+-- =============================================================================
+-- Example 6: Production guardrail — NULL/missingness audit + GAP_FILL prep
+-- =============================================================================
+-- Empirically verified live across TimesFM 2.5 and 3.0:
+--   - Trailing history NULLs forward flat-fill the baseline and trigger false
+--     anomalies on normal target days.
+--   - NULL or omitted target rows are silently dropped (shrinking
+--     target_last_n_points output below N), and an all-NULL target series
+--     vanishes completely (0 rows returned, 0 error status rows).
+-- Pair STDDEV_POP flatline quarantine with a pre-flight missingness check and
+-- explicit GAP_FILL + COALESCE preparation before calling AI.DETECT_ANOMALIES.
+WITH raw_feeds AS (
+  SELECT
+    'store_healthy_gap' AS feed_id,
+    TIMESTAMP_ADD(TIMESTAMP '2025-01-01', INTERVAL d DAY) AS ts,
+    CASE WHEN d = 64 THEN 240.0 WHEN d = 30 THEN NULL ELSE 100.0 + d + 12.0 * SIN(d * 2.0 * ACOS(-1) / 7.0) END AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+  WHERE d != 62  -- omitted closed day in target window
+  UNION ALL
+  SELECT
+    'sensor_dead_target' AS feed_id,
+    TIMESTAMP_ADD(TIMESTAMP '2025-01-01', INTERVAL d DAY) AS ts,
+    IF(d >= 60, NULL, 100.0 + d + 12.0 * SIN(d * 2.0 * ACOS(-1) / 7.0)) AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+),
+audit AS (
+  SELECT
+    feed_id,
+    7 - COUNTIF(ts >= TIMESTAMP '2025-03-02' AND val IS NOT NULL) AS missing_target_days,
+    STDDEV_POP(val) AS full_std
+  FROM raw_feeds
+  GROUP BY feed_id
+),
+prepared AS (
+  SELECT
+    feed_id,
+    ts,
+    COALESCE(val, 0.0) AS val
+  FROM GAP_FILL(
+    (SELECT feed_id, ts, val FROM raw_feeds
+     WHERE feed_id IN (SELECT feed_id FROM audit WHERE missing_target_days < 7 AND full_std > 0)),
+    ts_column => 'ts',
+    bucket_width => INTERVAL 1 DAY,
+    partitioning_columns => ['feed_id'],
+    value_columns => [('val', 'null')]
+  )
+)
+SELECT
+  feed_id,
+  time_series_timestamp,
+  time_series_data,
+  is_anomaly,
+  ROUND(anomaly_probability, 4) AS anomaly_prob,
+  ai_detect_anomalies_status
+FROM AI.DETECT_ANOMALIES(
+  (SELECT * FROM prepared),
+  data_col => 'val',
+  timestamp_col => 'ts',
+  id_cols => ['feed_id'],
+  target_last_n_points => 7,
+  model => 'TimesFM 3.0'
+)
+ORDER BY feed_id, time_series_timestamp;

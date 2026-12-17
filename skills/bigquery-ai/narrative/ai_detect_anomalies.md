@@ -8,9 +8,9 @@
 - You want to detect unusual spikes or drops in time series data
 - You need anomaly probability scores for each data point
 - You want to detect anomalies across multiple time series simultaneously
-- You can pass a **single combined table** with `target_last_n_points` or `target_start_timestamp` (no manual history/target split required)
+- You can pass a **single combined table** with `target_last_n_points` (`[1, 10000]` on both `TimesFM 2.5` and `TimesFM 3.0`) or `target_start_timestamp` (no manual history/target split required)
 - You can choose between TimesFM 2.5 (the default) and TimesFM 3.0 (Preview) via the `model` parameter
-- You can control how much history the model sees with `context_window` (64–15,360 on TimesFM 2.5; 64–2,048 on TimesFM 3.0)
+- You can control how much history the model sees with `context_window` (`64–15,360` power-of-two grid on TimesFM 2.5; any integer in `64–14,336` on TimesFM 3.0)
 
 **Alternatives:**
 - `functions/ai_forecast` (`AI.FORECAST`) — Generate forecasts without anomaly detection
@@ -19,7 +19,7 @@
 
 **Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence)
 
-**References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-detect-anomalies) | `setup` (Setup guide)
+**References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-detect-anomalies) | [`GAP_FILL` reference](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) | `setup` (Setup guide)
 
 ---
 ## Setup
@@ -223,10 +223,10 @@ client.query(query).to_dataframe()
 ### 4. Setting the context window
 
 The `context_window` controls how many historical time points the model uses to learn patterns. Supported values depend on the model:
-- **TimesFM 2.5** (default): 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 — the smallest window covering your input data is auto-selected when unspecified
-- **TimesFM 3.0** (Preview): any multiple of 32 from 64 to 2048 — auto-selects the smallest `n * 32` bucket covering your history when unspecified (capped at 2,048); set an explicit smaller value only when capping a longer history
+- **TimesFM 2.5** (default): fixed power-of-two grid `64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360` — the smallest window covering your input data is auto-selected when unspecified
+- **TimesFM 3.0** (Preview): any integer in `[64, 14336]` — passes all available historical points up to `14,336` when unspecified; pass an explicit smaller value when capping a longer history to control token spend
 
-A larger window can capture longer-term patterns but uses more resources.
+A larger window can capture longer-term patterns but uses more compute and tokens.
 
 ```python
 query = f'''
@@ -254,7 +254,7 @@ The `model` parameter selects which TimesFM version to use. **The default is Tim
 
 Pinning does not make the function reproducible, though. `AI.DETECT_ANOMALIES` returns a different result on a minority of runs even with `model` and `context_window` both pinned and the query cache off — the same behavior measured in detail on `functions/ai_evaluate` (`AI.EVALUATE`), where 2 of 16 pinned runs moved the reported error by ~32%. Materialize the anomaly table once and read the stored rows rather than re-running the function.
 
-TimesFM 3.0 takes the same arguments on this function; its reach is shorter (at most 2,048 history points against 2.5's 15,360).
+TimesFM 3.0 takes the same arguments on this function, with nearly matching reach: up to `14,336` history points (any integer in `[64, 14336]`, compared to 2.5's `15,360`) and `target_last_n_points` in `[1, 10000]` on both versions.
 
 ```python
 query = f'''
@@ -279,7 +279,7 @@ client.query(query).to_dataframe()
 ### 6. Single-table syntax (`target_last_n_points` & `target_start_timestamp`)
 
 Instead of passing two separate `HISTORY_TABLE` and `TARGET_TABLE` relations, `AI.DETECT_ANOMALIES` accepts a **single combined table or query** and splits history vs target inline:
-- **`target_last_n_points => N`**: evaluates the most recent `N` data points per series (`[1, 10000]` on `TimesFM 2.5`; `[1, 2048]` on `TimesFM 3.0`).
+- **`target_last_n_points => N`**: evaluates the most recent `N` data points per series (`[1, 10000]` on both `TimesFM 2.5` and `TimesFM 3.0`).
 - **`target_start_timestamp => TIMESTAMP`**: evaluates points `>= cutoff` against history `< cutoff`, and accepts rolling expressions such as `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)`.
 
 Both arguments are mutually exclusive with `TARGET_TABLE` and with each other.
@@ -418,6 +418,200 @@ ORDER BY sensor_id
 print('=== Pre-flight STDDEV_POP quarantine catches BOTH stuck-sensor failure modes ===')
 display(client.query(quarantine_sql).to_dataframe())
 ```
+
+### 8. Handling `NULL`s and missing timestamps (`TimesFM 2.5` & `3.0`)
+
+Missing values and dropped timestamps are the twin operational failure mode to Section 7's flatline sensor. **Empirically verified live against BigQuery**, `AI.DETECT_ANOMALIES` applies two very different rules to history vs. target windows:
+
+- **In the history window:** Interior `NULL`s are linearly interpolated, leading `NULL`s are backward flat-filled, and trailing `NULL`s are forward flat-filled — so trailing history `NULL`s right before the target window flatten the baseline and trigger false anomalies on normal target points.
+- **In the target window:** `NULL` values and omitted rows are **silently dropped** (never interpolated and never flagged as anomalies). Under `target_last_n_points => N`, `NULL` rows inside the last `N` timestamps shrink returned rows below `N`, and a series whose target window is **all `NULL` vanishes completely (`0` rows returned, zero error status)**.
+
+The stateless cell below demonstrates both behaviors live on `TimesFM 2.5` and `TimesFM 3.0`, then shows a pre-flight SQL missingness check paired with [`GAP_FILL`](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) and `COALESCE` preparation alongside Section 7's `STDDEV_POP` flatline quarantine.
+
+```python
+# Stateless live proof of history NULL fill-in and silent target dropping on TimesFM 2.5 & 3.0
+no_cache = bigquery.QueryJobConfig(use_query_cache=False)
+
+# (a) History NULLs: interior linear interpolation, leading backward flat-fill, trailing forward flat-fill
+hist_null_template = '''
+WITH base AS (
+  SELECT
+    d,
+    DATE_ADD(DATE '2025-01-01', INTERVAL d DAY) AS dt,
+    100.0 + 1.0 * d + 15.0 * SIN(d * 2.0 * ACOS(-1) / 7.0) AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+),
+cases AS (
+  -- History: d in 0..59; Target: d in 60..66 (normal, anomaly-free target points)
+  SELECT '1_clean_history' AS case_id, dt, val FROM base
+  UNION ALL
+  SELECT '2_interior_hist_nulls', dt, IF(d BETWEEN 30 AND 32, NULL, val) FROM base
+  UNION ALL
+  SELECT '3_leading_hist_nulls', dt, IF(d <= 4, NULL, val) FROM base
+  UNION ALL
+  -- Days 57-59 NULL right after a natural weekly trough -> forward flat-fills the trough
+  SELECT '4_trailing_hist_nulls', dt, IF(d BETWEEN 57 AND 59, NULL, val) FROM base
+)
+SELECT
+  '{model_name}' AS model,
+  case_id,
+  COUNT(*) AS target_rows_returned,
+  COUNTIF(is_anomaly) AS false_anomalies_flagged,
+  ROUND(MAX(anomaly_probability), 4) AS max_anomaly_prob,
+  COUNTIF(ai_detect_anomalies_status IS NOT NULL) AS error_rows
+FROM AI.DETECT_ANOMALIES(
+  (SELECT * FROM cases),
+  data_col => 'val',
+  timestamp_col => 'dt',
+  id_cols => ['case_id'],
+  target_last_n_points => 7,
+  model => '{model_name}'
+)
+GROUP BY case_id
+ORDER BY case_id
+'''
+
+hist_frames = [
+    client.query(hist_null_template.format(model_name=m), job_config=no_cache).to_dataframe()
+    for m in ['TimesFM 2.5', 'TimesFM 3.0']
+]
+print('=== (a) Trailing history NULLs flat-fill baseline and trigger false anomalies ===')
+display(pd.concat(hist_frames, ignore_index=True))
+
+# (b) Target NULLs & omitted rows silently shrink target_last_n_points output; all-NULL target vanishes
+tgt_null_template = '''
+WITH base AS (
+  SELECT
+    d,
+    DATE_ADD(DATE '2025-01-01', INTERVAL d DAY) AS dt,
+    100.0 + 1.0 * d + 15.0 * SIN(d * 2.0 * ACOS(-1) / 7.0) AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+),
+cases AS (
+  SELECT '1_clean_7_targets' AS case_id, dt, val FROM base
+  UNION ALL
+  SELECT '2_last7_has_3_nulls', dt, IF(d IN (61, 63, 65), NULL, val) FROM base
+  UNION ALL
+  SELECT '3_target_3_omitted', dt, val FROM base WHERE d NOT IN (61, 63, 65)
+  UNION ALL
+  SELECT '4_all_null_target', dt, IF(d >= 60, NULL, val) FROM base
+),
+detected_last_n AS (
+  SELECT case_id, COUNT(*) AS rows_returned_last7, COUNTIF(ai_detect_anomalies_status IS NOT NULL) AS error_rows
+  FROM AI.DETECT_ANOMALIES(
+    (SELECT * FROM cases WHERE case_id != '3_target_3_omitted'),
+    data_col => 'val',
+    timestamp_col => 'dt',
+    id_cols => ['case_id'],
+    target_last_n_points => 7,
+    model => '{model_name}'
+  )
+  GROUP BY case_id
+),
+detected_start_ts AS (
+  SELECT case_id, COUNT(*) AS rows_returned_start_ts
+  FROM AI.DETECT_ANOMALIES(
+    (SELECT * FROM cases),
+    data_col => 'val',
+    timestamp_col => 'dt',
+    id_cols => ['case_id'],
+    target_start_timestamp => TIMESTAMP '2025-03-02 00:00:00 UTC',
+    model => '{model_name}'
+  )
+  GROUP BY case_id
+)
+SELECT
+  '{model_name}' AS model,
+  c.case_id,
+  IF(c.case_id = '3_target_3_omitted', CAST(NULL AS INT64), COALESCE(ln.rows_returned_last7, 0)) AS rows_via_target_last_7,
+  COALESCE(st.rows_returned_start_ts, 0) AS rows_via_target_start_ts,
+  COALESCE(ln.error_rows, 0) AS error_rows
+FROM (SELECT DISTINCT case_id FROM cases) AS c
+LEFT JOIN detected_last_n AS ln USING (case_id)
+LEFT JOIN detected_start_ts AS st USING (case_id)
+ORDER BY c.case_id
+'''
+
+tgt_frames = [
+    client.query(tgt_null_template.format(model_name=m), job_config=no_cache).to_dataframe()
+    for m in ['TimesFM 2.5', 'TimesFM 3.0']
+]
+print('=== (b) NULL/omitted target rows drop silently; all-NULL target series vanishes (0 rows, 0 errors) ===')
+display(pd.concat(tgt_frames, ignore_index=True))
+
+# (c) Pre-flight missingness + flatline audit and GAP_FILL/COALESCE preparation
+guardrail_sql = '''
+WITH raw_feeds AS (
+  SELECT
+    'store_healthy_gap' AS feed_id,
+    TIMESTAMP_ADD(TIMESTAMP '2025-01-01', INTERVAL d DAY) AS ts,
+    CASE WHEN d = 64 THEN 240.0 WHEN d = 30 THEN NULL ELSE 100.0 + d + 12.0 * SIN(d * 2.0 * ACOS(-1) / 7.0) END AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+  WHERE d != 62  -- omitted closed day in target window
+  UNION ALL
+  SELECT
+    'sensor_dead_target' AS feed_id,
+    TIMESTAMP_ADD(TIMESTAMP '2025-01-01', INTERVAL d DAY) AS ts,
+    IF(d >= 60, NULL, 100.0 + d + 12.0 * SIN(d * 2.0 * ACOS(-1) / 7.0)) AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+),
+audit AS (
+  SELECT
+    feed_id,
+    COUNTIF(ts >= TIMESTAMP '2025-03-02' AND val IS NULL) AS target_nulls,
+    7 - COUNTIF(ts >= TIMESTAMP '2025-03-02' AND val IS NOT NULL) AS missing_target_days,
+    STDDEV_POP(val) AS full_std
+  FROM raw_feeds
+  GROUP BY feed_id
+),
+prepared AS (
+  SELECT
+    feed_id,
+    ts,
+    COALESCE(val, 0.0) AS val
+  FROM GAP_FILL(
+    (SELECT feed_id, ts, val FROM raw_feeds
+     WHERE feed_id IN (SELECT feed_id FROM audit WHERE missing_target_days < 7 AND full_std > 0)),
+    ts_column => 'ts',
+    bucket_width => INTERVAL 1 DAY,
+    partitioning_columns => ['feed_id'],
+    value_columns => [('val', 'null')]
+  )
+)
+SELECT
+  a.feed_id,
+  a.missing_target_days,
+  CASE
+    WHEN a.missing_target_days = 7 THEN 'ALERT: all-NULL target feed (quarantined before AI.DETECT_ANOMALIES)'
+    WHEN a.full_std = 0 THEN 'ALERT: flatline feed'
+    ELSE 'GAP_FILL + COALESCE -> AI.DETECT_ANOMALIES'
+  END AS action,
+  COALESCE(d.scored_rows, 0) AS scored_target_rows,
+  COALESCE(d.anomalies_flagged, 0) AS anomalies_flagged
+FROM audit AS a
+LEFT JOIN (
+  SELECT feed_id, COUNT(*) AS scored_rows, COUNTIF(is_anomaly) AS anomalies_flagged
+  FROM AI.DETECT_ANOMALIES(
+    (SELECT * FROM prepared),
+    data_col => 'val',
+    timestamp_col => 'ts',
+    id_cols => ['feed_id'],
+    target_last_n_points => 7,
+    model => 'TimesFM 3.0'
+  )
+  GROUP BY feed_id
+) AS d USING (feed_id)
+ORDER BY a.feed_id
+'''
+print('=== (c) Combined missingness + flatline audit with GAP_FILL/COALESCE preparation ===')
+display(client.query(guardrail_sql, job_config=no_cache).to_dataframe())
+```
+
+**What the live output shows:**
+
+- **Trailing history `NULL`s trigger false anomalies:** Clean, interior-`NULL`, and leading-`NULL` histories flag `0` false anomalies on both `TimesFM 2.5` and `TimesFM 3.0`. Leaving days `57–59` `NULL` right after a weekly trough causes forward flat-fill to pull the baseline down, triggering `7` false anomalies on `TimesFM 2.5` (`max_anomaly_prob = 0.9973`) and `1` false anomaly on `TimesFM 3.0` (`max_anomaly_prob = 0.9645`) on completely normal target days.
+- **`NULL` and omitted target rows disappear without warning:** With `3` of `7` target rows set to `NULL` (or omitted under `target_start_timestamp`), `AI.DETECT_ANOMALIES` returns only `4` rows with `0` errors (shrinking `target_last_n_points => 7` output from `7` to `4`). When all `7` target rows are `NULL`, the series **vanishes completely (`0` rows returned, `0` error rows)** on both model versions.
+- **Production pattern:** Pair Section 7's `STDDEV_POP` flatline quarantine with a per-series target missingness audit (`COUNTIF(val IS NULL)` plus expected calendar count). In part (c), the audit quarantines `sensor_dead_target` (`7` missing target days) before calling `AI.DETECT_ANOMALIES`, while [`GAP_FILL`](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) + `COALESCE(val, 0.0)` restores `store_healthy_gap` to all `7` target rows and catches both the zero-filled drop and the `240.0` spike.
 
 ---
 ## Examples — `%%bigquery` Magics

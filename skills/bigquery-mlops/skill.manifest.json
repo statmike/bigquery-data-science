@@ -3,8 +3,8 @@
   "version": "0.15.0",
   "source_project": null,
   "narrative_sources": {},
-  "generated_date": "2026-12-16",
-  "source_commit": "07d665c",
+  "generated_date": "2026-12-17",
+  "source_commit": "c9150bc",
   "reference_files": [
     "feature-store-and-temporal-joins.md",
     "governance-iam-and-finops.md",

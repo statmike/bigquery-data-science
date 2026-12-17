@@ -2,13 +2,13 @@
 
 # AI.EVALUATE — BigQuery AI Functions
 
-`AI.EVALUATE` is a table-valued function with two branches. Given `data_col` and `timestamp_col`, it evaluates a **TimesFM forecast** against actual observed values and returns MAE, MSE, RMSE, MAPE, sMAPE, and MASE. Given `label_col`, it evaluates **TabFM tabular predictions** against ground-truth labels — from the same training and prediction relations `AI.PREDICT` takes — and returns regression or classification metrics depending on the label column's type.
+`AI.EVALUATE` is a table-valued function with two branches. Given `data_col` and `timestamp_col`, it evaluates a **TimesFM forecast** against actual observed values and returns Mean Absolute Error (MAE), Mean Squared Error (MSE), Root Mean Squared Error (RMSE), Mean Absolute Percentage Error (MAPE), Symmetric Mean Absolute Percentage Error (sMAPE), and Mean Absolute Scaled Error (MASE). Given `label_col`, it evaluates **TabFM tabular predictions** against ground-truth labels — from the same training and prediction relations `AI.PREDICT` takes — and returns regression or classification metrics depending on the label column's type.
 
 **When to use it:**
 - You want to measure how accurate a forecast is before deploying it
-- You need standard forecasting metrics (MAE, RMSE, MAPE, MASE, etc.)
+- You need standard forecasting metrics (`MAE`, `RMSE`, `MAPE`, `MASE`, etc.)
 - You want to compare different model configurations or context windows
-- You can control how much history the model sees with `context_window` (64–15,360 on TimesFM 2.5; 64–2,048 on TimesFM 3.0)
+- You can control how much history the model sees with `context_window` (`64–15,360` power-of-two grid on TimesFM 2.5; any integer in `64–14,336` on TimesFM 3.0) and evaluate `horizon` up to `10,000` on both versions
 - You want to score a zero-shot TabFM regression or classification setup before rolling it out
 
 **Alternatives:**
@@ -23,7 +23,7 @@
 
 **Featured in:** `workflows/time_series_intelligence` (Time Series Intelligence) | `workflows/timesfm_backtesting` (TimesFM Rolling-Origin Backtesting) | `workflows/tabular_prediction` (Zero-Shot Tabular Prediction) | `workflows/rare_fraud_detection` (Rare-Event Fraud Detection)
 
-**References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate) | `setup` (Setup guide)
+**References:** `RESOURCES.md` (Full syntax reference) | [Official documentation](https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate) | [`GAP_FILL` reference](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) | `setup` (Setup guide)
 
 ---
 ## Setup
@@ -165,7 +165,7 @@ client.query(query).to_dataframe()
 
 Evaluate the same data with both accepted versions — TimesFM 2.5 (the default) and TimesFM 3.0 (Preview). The newer version is not automatically the more accurate one on a given series, and the base table here is `RAND()`-generated, so the gap and even its direction move between runs — the cell computes and prints which version wins rather than stating it.
 
-On this branch the two versions take the same arguments. The differences are in reach: TimesFM 3.0 caps `horizon` at 1,024 and reads at most 2,048 history points (TimesFM 2.5: 10,000 and 15,360). Multivariate evaluation is not available — `AI.EVALUATE` has no `target_cols` argument, so a multivariate `AI.FORECAST` is scored one target at a time.
+On this branch the two versions take the same arguments and share nearly identical reach: both support `horizon` in `[1, 10000]`, while TimesFM 3.0 reads up to `14,336` history points (any integer `context_window` in `[64, 14336]`, compared to TimesFM 2.5's `15,360` cap). Multivariate evaluation is not available — `AI.EVALUATE` has no `target_cols` argument, so a multivariate `AI.FORECAST` is scored one target at a time (or via `ML.METRICS` as shown in `functions/ai_forecast` (`AI.FORECAST`) section 10).
 
 ```python
 # TimesFM 2.5
@@ -214,10 +214,10 @@ comparison
 The `context_window` controls how many historical time points the model uses. Compare evaluation metrics across different context sizes to find the best fit for your data.
 
 Supported values:
-- **TimesFM 2.5:** 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 — auto-selects the smallest window covering the history when unspecified
-- **TimesFM 3.0:** any multiple of 32 from 64 to 2048 — auto-selects the smallest `n * 32` bucket covering your history when unspecified (capped at 2,048); set an explicit smaller value only when capping a longer history
+- **TimesFM 2.5:** fixed power-of-two grid `64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360` — auto-selects the smallest window covering the history when unspecified
+- **TimesFM 3.0:** any integer in `[64, 14336]` — passes all available historical points up to `14,336` when unspecified; pass an explicit smaller value when capping a longer history to control token spend
 
-The legal set depends on the model, so `context_window` and `model` belong together — the sweep below pins `model => 'TimesFM 2.5'`. The four windows it uses are legal on both versions; `4096` and above are 2.5-only, and a value off the 2.5 grid (`96`, say) is rejected on 2.5 but accepted on 3.0. A window larger than the history you pass in is not an error — the model simply sees all of it, and the metrics stop changing once the window covers the whole relation.
+The legal set depends on the model, so `context_window` and `model` belong together — the sweep below pins `model => 'TimesFM 2.5'`. The four windows it uses are legal on both versions; `15360` is 2.5-only (`3.0` caps at `14,336`), while any integer off the 2.5 power-of-two grid (such as `96` or `100`) is rejected on 2.5 but accepted on 3.0. A window larger than the history you pass in is not an error — the model simply sees all of it, and the metrics stop changing once the window covers the whole relation.
 
 ```python
 import pandas as pd
@@ -240,6 +240,117 @@ for cw in [64, 128, 256, 512]:
 
 pd.concat(results).reset_index(drop=True)
 ```
+
+### 4b. How `NULL`s in history and actuals affect TimesFM metrics
+
+Before trusting a backtest score from `AI.EVALUATE`, check for `NULL`s and missing dates in **both** input relations. **Empirically verified live against BigQuery**, `AI.EVALUATE` handles missing values differently in history vs. actuals:
+
+- **Trailing `NULL`s in history** are forward flat-filled (just like `AI.FORECAST`), flattening the forecast baseline and inflating `MAE` by an order of magnitude (`11x–22x`).
+- **`NULL` or omitted rows in actuals** are **silently excluded** before computing `MAE`, `RMSE`, and `MAPE` (matching hand-computed dropped-row metrics rather than interpolating), and a series whose actuals are **all `NULL` vanishes completely (`0` rows returned, no `ai_evaluate_status` row)**.
+
+The stateless cell below verifies both rules live across `TimesFM 2.5` and `TimesFM 3.0` and confirms exact parity against hand-computed dropped-row `MAE` from `AI.FORECAST`.
+
+```python
+# Stateless live proof: trailing history NULL MAE inflation + silent actuals exclusion (TimesFM 2.5 & 3.0)
+no_cache = bigquery.QueryJobConfig(use_query_cache=False)
+
+eval_null_template = '''
+WITH base AS (
+  SELECT
+    d,
+    DATE_ADD(DATE '2025-01-01', INTERVAL d DAY) AS dt,
+    100.0 + 1.0 * d + 15.0 * SIN(d * 2.0 * ACOS(-1) / 7.0) AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+),
+hist_cases AS (
+  SELECT '1_clean_baseline' AS case_id, dt, val FROM base WHERE d < 60
+  UNION ALL
+  -- Days 57-59 NULL right after a natural weekly trough -> forward flat-fills the trough
+  SELECT '2_trailing_hist_nulls', dt, IF(d BETWEEN 57 AND 59, NULL, val) FROM base WHERE d < 60
+  UNION ALL
+  SELECT '3_actuals_3_nulls', dt, val FROM base WHERE d < 60
+  UNION ALL
+  SELECT '4_actuals_3_omitted', dt, val FROM base WHERE d < 60
+  UNION ALL
+  SELECT '5_actuals_all_null', dt, val FROM base WHERE d < 60
+),
+actual_cases AS (
+  SELECT '1_clean_baseline' AS case_id, dt, val FROM base WHERE d >= 60
+  UNION ALL
+  SELECT '2_trailing_hist_nulls', dt, val FROM base WHERE d >= 60
+  UNION ALL
+  -- 3 days NULL + day 66 shifted by +25 so dropped-row MAE stands out clearly
+  SELECT '3_actuals_3_nulls', dt, IF(d IN (60, 62, 64), NULL, IF(d = 66, val + 25.0, val)) FROM base WHERE d >= 60
+  UNION ALL
+  SELECT '4_actuals_3_omitted', dt, IF(d = 66, val + 25.0, val) FROM base WHERE d >= 60 AND d NOT IN (60, 62, 64)
+  UNION ALL
+  SELECT '5_actuals_all_null', dt, CAST(NULL AS FLOAT64) FROM base WHERE d >= 60
+),
+eval_out AS (
+  SELECT
+    case_id,
+    ROUND(mean_absolute_error, 4) AS mae,
+    ROUND(root_mean_squared_error, 4) AS rmse,
+    ROUND(mean_absolute_percentage_error, 4) AS mape,
+    ai_evaluate_status AS status
+  FROM AI.EVALUATE(
+    (SELECT * FROM hist_cases),
+    (SELECT * FROM actual_cases),
+    data_col => 'val',
+    timestamp_col => 'dt',
+    id_cols => ['case_id'],
+    horizon => 7,
+    model => '{model_name}'
+  )
+),
+fcst AS (
+  SELECT DATE(forecast_timestamp) AS dt, forecast_value
+  FROM AI.FORECAST(
+    (SELECT dt, val FROM base WHERE d < 60),
+    data_col => 'val',
+    timestamp_col => 'dt',
+    horizon => 7,
+    model => '{model_name}'
+  )
+),
+hand_check AS (
+  SELECT
+    '6_hand_dropped_4_actuals' AS case_id,
+    ROUND(AVG(ABS(a.val - f.forecast_value)), 4) AS mae,
+    ROUND(SQRT(AVG(POW(a.val - f.forecast_value, 2))), 4) AS rmse,
+    ROUND(AVG(ABS(a.val - f.forecast_value) / ABS(a.val)) * 100.0, 4) AS mape,
+    CAST(NULL AS STRING) AS status
+  FROM actual_cases AS a
+  JOIN fcst AS f USING (dt)
+  WHERE a.case_id = '3_actuals_3_nulls' AND a.val IS NOT NULL
+)
+SELECT
+  '{model_name}' AS model,
+  c.case_id,
+  e.mae,
+  e.rmse,
+  e.mape,
+  IF(e.case_id IS NULL, 'VANISHED (0 rows)', COALESCE(e.status, 'OK (NULL)')) AS result_state
+FROM (SELECT DISTINCT case_id FROM hist_cases) AS c
+LEFT JOIN eval_out AS e USING (case_id)
+UNION ALL
+SELECT '{model_name}', case_id, mae, rmse, mape, 'HAND CHECK (dropped-row)' FROM hand_check
+ORDER BY case_id
+'''
+
+eval_frames = [
+    client.query(eval_null_template.format(model_name=m), job_config=no_cache).to_dataframe()
+    for m in ['TimesFM 2.5', 'TimesFM 3.0']
+]
+print('=== Live AI.EVALUATE NULL behavior: trailing history flat-fill vs. silent actuals exclusion ===')
+display(pd.concat(eval_frames, ignore_index=True))
+```
+
+**What the live output confirms (both `TimesFM 2.5` and `TimesFM 3.0`):**
+
+- **Trailing history `NULL`s inflate `MAE` by more than an order of magnitude:** Leaving the last `3` historical days `NULL` right after a weekly trough inflates `MAE` by **`12.9x`** on `TimesFM 2.5` (`1.1043` to `14.2055`) and **`16.5x`** on `TimesFM 3.0` (`0.5327` to `8.7962`) — with `ai_evaluate_status` still `NULL` (`OK`).
+- **`NULL` and omitted actuals are silently excluded before scoring:** `3_actuals_3_nulls`, `4_actuals_3_omitted`, and `6_hand_dropped_4_actuals` match to 4 decimal places (`7.0528` `MAE` on `TimesFM 2.5`; `6.8269` `MAE` on `TimesFM 3.0`). Meanwhile, `5_actuals_all_null` **vanishes completely (`0` rows returned, no error status)**.
+- **Production preparation rule:** Trim trailing `NULL` target rows from history so flat-filling never poisons the forecast origin, and fill zero-demand closure days explicitly with [`GAP_FILL`](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) + `COALESCE(val, 0)` in actuals so closed days are scored honestly instead of silently dropped from `MAE`.
 
 ### 5. TabFM: evaluating a regression prediction
 
