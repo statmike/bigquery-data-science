@@ -1,10 +1,10 @@
 {
   "name": "bigquery-mlops",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "source_project": null,
   "narrative_sources": {},
-  "generated_date": "2026-12-17",
-  "source_commit": "c9150bc",
+  "generated_date": "2026-12-21",
+  "source_commit": "eae26e9",
   "reference_files": [
     "feature-store-and-temporal-joins.md",
     "governance-iam-and-finops.md",
