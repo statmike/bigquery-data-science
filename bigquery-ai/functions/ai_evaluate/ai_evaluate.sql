@@ -70,6 +70,7 @@
 --
 -- Full reference: ../../RESOURCES.md
 -- Official docs: https://cloud.google.com/bigquery/docs/reference/standard-sql/bigqueryml-syntax-ai-evaluate
+-- GAP_FILL reference: https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill
 
 
 -- =============================================================================
@@ -112,7 +113,7 @@ FROM AI.EVALUATE(
   horizon => 30, model => 'TimesFM 2.5'
 );
 
--- TimesFM 3.0 (Preview): same arguments; horizon capped at 1,024, context at 2,048
+-- TimesFM 3.0 (Preview): same arguments; horizon [1, 10000], integer context_window [64, 14336]
 SELECT 'TimesFM 3.0' AS model,
   ROUND(mean_absolute_error, 2) AS mae,
   ROUND(root_mean_squared_error, 2) AS rmse
@@ -129,7 +130,7 @@ FROM AI.EVALUATE(
 -- =============================================================================
 -- context_window controls how many historical points the model reads.
 -- TimesFM 2.5: 64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360 (default: smallest covering window)
--- TimesFM 3.0: any multiple of 32 from 64 to 2048 (default: 2048, the maximum)
+-- TimesFM 3.0: any integer in [64, 14336] (omitted passes all available points up to 14,336)
 SELECT 64 AS context_window,
   ROUND(mean_absolute_error, 2) AS mae,
   ROUND(root_mean_squared_error, 2) AS rmse
@@ -148,6 +149,60 @@ FROM AI.EVALUATE(
   (SELECT * FROM `PROJECT_ID.DATASET.ai_evaluate_full` WHERE date >= '2024-11-01'),
   data_col => 'daily_sales', timestamp_col => 'date',
   horizon => 30, context_window => 512
+);
+
+
+-- =============================================================================
+-- Example 4b: Handling NULLs in history and actuals before AI.EVALUATE
+-- =============================================================================
+-- Empirically verified live across TimesFM 2.5 and 3.0:
+--   - Trailing NULLs in history forward flat-fill the baseline and inflate MAE
+--     by 11x-22x while leaving ai_evaluate_status NULL.
+--   - NULL or omitted rows in actuals are silently excluded from MAE/RMSE/MAPE
+--     (not interpolated), and an all-NULL actuals series vanishes (0 rows).
+-- Trim trailing history NULLs and fill zero-demand closures with GAP_FILL +
+-- COALESCE(..., 0.0) before evaluating.
+WITH raw_series AS (
+  SELECT
+    TIMESTAMP_ADD(TIMESTAMP '2025-01-01', INTERVAL d DAY) AS ts,
+    CASE
+      WHEN d BETWEEN 57 AND 59 THEN NULL  -- delayed history tail
+      WHEN d = 62 THEN NULL               -- closed store day in actuals
+      ELSE 100.0 + 1.0 * d + 15.0 * SIN(d * 2.0 * ACOS(-1) / 7.0)
+    END AS val
+  FROM UNNEST(GENERATE_ARRAY(0, 66)) AS d
+),
+hist_raw AS (
+  SELECT ts, val FROM raw_series WHERE ts < TIMESTAMP '2025-03-02'
+),
+hist_trimmed AS (
+  SELECT ts, val
+  FROM hist_raw
+  WHERE ts <= (SELECT MAX(IF(val IS NOT NULL, ts, NULL)) FROM hist_raw)
+),
+actuals_prepared AS (
+  SELECT
+    ts,
+    COALESCE(val, 0.0) AS val
+  FROM GAP_FILL(
+    (SELECT ts, val FROM raw_series WHERE ts >= TIMESTAMP '2025-03-02'),
+    ts_column => 'ts',
+    bucket_width => INTERVAL 1 DAY,
+    value_columns => [('val', 'null')]
+  )
+)
+SELECT
+  ROUND(mean_absolute_error, 4) AS mae,
+  ROUND(root_mean_squared_error, 4) AS rmse,
+  ROUND(mean_absolute_percentage_error, 4) AS mape,
+  ai_evaluate_status
+FROM AI.EVALUATE(
+  (SELECT * FROM hist_trimmed),
+  (SELECT * FROM actuals_prepared),
+  data_col => 'val',
+  timestamp_col => 'ts',
+  horizon => 7,
+  model => 'TimesFM 3.0'
 );
 
 

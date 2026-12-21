@@ -1,13 +1,13 @@
 {
   "name": "bigquery-ml",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "source_project": "bigquery-ml",
   "narrative_sources": {
     "feature_store.md": "functions/feature_store/feature_store.ipynb",
     "feature_store_workflow.md": "workflows/feature_store/feature_store.ipynb"
   },
-  "generated_date": "2026-12-16",
-  "source_commit": "07d665c",
+  "generated_date": "2026-12-21",
+  "source_commit": "eae26e9",
   "reference_files": [
     "classification.md",
     "model-management.md",

@@ -461,7 +461,7 @@ plt.show()
 
 `context_window` controls how many historical data points the TimesFM model uses. The model auto-selects the smallest window that covers the input, but you can override this — a larger window gives the model more history to learn patterns from, while a smaller window focuses on recent trends.
 
-Supported values for TimesFM 2.5 — the default — are 64, 128, 256, 512, 1024, 2048, 4096, 8192 and 15360; TimesFM 3.0 (Preview) takes any multiple of 32 from 64 to 2048 and likewise auto-selects the smallest covering `n * 32` bucket (capped at 2,048) when unspecified. The sweep below pins the model so the comparison isolates `context_window`. The reproducibility caveat above applies here too — a small gap between two windows can be a draw rather than a real effect.
+Supported values for TimesFM 2.5 — the default — are 64, 128, 256, 512, 1024, 2048, 4096, 8192 and 15360; TimesFM 3.0 (Preview) accepts any integer from 64 to 14,336 and uses all available historical points (up to 14,336) when unspecified. The sweep below pins the model so the comparison isolates `context_window`. The reproducibility caveat above applies here too — a small gap between two windows can be a draw rather than a real effect.
 
 ```python
 results = []
@@ -504,7 +504,7 @@ plt.show()
 
 ### Multivariate `TimesFM 3.0` holdout backtesting via `ML.METRICS` & `context_window` cost sizing
 
-`AI.EVALUATE` has no covariate arguments, and **TimesFM 3.0 moves to token-based pricing as early as `2026-12-01`** (target enforcement date; `gen_ai_stats` already logs `endpoint = 'TimesFM 3.0'` with token detail arrays ready to populate once metering activates). Because omitting `context_window` auto-selects the smallest covering `n * 32` bucket (`352` for this table's `335` Jan–Nov historical days), pinning `context_window => 192` below caps history from `352 → 192` (~45% fewer input tokens, and up to ~10× fewer on multi-year histories `>= 2,048` points; on shorter series `<= 192`, omitting `context_window` already fits tightly). Below we backtest that calendar-covariate `TimesFM 3.0` forecast on December (`NULL`-masked targets + `future_covariate_cols => ['is_weekend', 'is_holiday']`) and score deterministically against true actuals with model-free `bigquery-ml/functions/evaluation` (`ML.METRICS(..., task_type => 'regression')`).
+`AI.EVALUATE` has no covariate arguments, and **TimesFM 3.0 uses active token-based pricing** (`INFORMATION_SCHEMA.JOBS.gen_ai_stats` logs billed input and output tokens under `endpoint = 'TimesFM-3.0'`). Because omitting `context_window` passes all available historical points up to `14,336` (`335` Jan–Nov historical days here), pinning `context_window => 192` below caps history from `335` down to `192` days (~`43%` fewer target-series input tokens, and much larger savings on multi-year or hourly histories approaching `14,336` points; on shorter series `<= 192`, omitting `context_window` already fits tightly). Below we backtest that calendar-covariate `TimesFM 3.0` forecast on December (`NULL`-masked targets + `future_covariate_cols => ['is_weekend', 'is_holiday']`) and score deterministically against true actuals with model-free `bigquery-ml/functions/evaluation` (`ML.METRICS(..., task_type => 'regression')`).
 
 ```python
 mv_backtest = client.query(f'''

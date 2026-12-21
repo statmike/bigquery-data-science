@@ -564,6 +564,8 @@ plt.show()
 > **GOTCHA (verified):** requesting a **coarser** granularity than the data errors immediately — `data_frequency='WEEKLY'` on daily data fails with `"Invalid time series: All input time intervals must be no less than the interval unit specified by data_frequency (WEEKLY)"`. Requesting a *finer* granularity than the data (e.g. `HOURLY` on daily data) is allowed and interpolates the gaps instead.
 >
 > **GOTCHA (verified): missing/absent days are linearly interpolated.** Pershing Square North has no row at all for `2015-10-20` in the source data (a genuine gap, not a zero-trip day) — `ML.EXPLAIN_FORECAST`'s `time_series_data` for that date is `252.0`, exactly the average of the neighboring days `2015-10-19` (141) and `2015-10-21` (363): `(141+363)/2=252`.
+>
+> **Leading/trailing `NULL`s & custom SQL prep (verified):** Unlike `AI.FORECAST` (`TimesFM 2.5` and `3.0`), which backward flat-fills leading `NULL`s and forward flat-fills trailing `NULL`s, `ARIMA_PLUS` (and `ARIMA_PLUS_XREG`) **trims** leading and trailing `NULL`s so forecasting begins right after the last non-null timestamp. When a missing date means zero demand (such as a store closure) rather than a missing reading, build a complete calendar spine explicitly upfront with BigQuery [`GAP_FILL`](https://cloud.google.com/bigquery/docs/reference/standard-sql/time-series-functions#gap_fill) (`'null'`) and `COALESCE(..., 0)` instead of relying on linear interpolation.
 
 ```python
 # WEEKLY on daily data -- expected to fail
